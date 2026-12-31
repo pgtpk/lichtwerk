@@ -43,7 +43,7 @@ static float2 toSource(float2 f, constant Uniforms &u) {
 }
 
 // 06 Objektiv: Verzeichnung, Farbsaum und Randunschärfe, bezogen auf die Rahmenmitte. Ergebnis linear.
-static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u, float2 uv, float &r2) {
+static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u, float2 uv, thread float &r2) {
     float2 c = (uv - u.frame.xy) / u.frame.zw - 0.5;
     float aspect = u.size.w;
     float2 q = float2(c.x, c.y * aspect) / (0.5 * sqrt(1.0 + aspect * aspect));
@@ -59,7 +59,7 @@ static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u
 }
 
 // Lichterauszug für Bloom und Halation, als Wurzel gespeichert.
-fragment float4 f35Highlights(VertexOut in, constant Uniforms &u [[buffer(0)]],
+fragment float4 f35Highlights(VertexOut in [[stage_in]], constant Uniforms &u [[buffer(0)]],
                               texture2d<float> src [[texture(0)]], sampler smp [[sampler(0)]]) {
     float r2;
     float3 lin = lensSample(src, smp, u, in.uv, r2) * u.wbExp.a * u.wbExp.rgb;
@@ -128,7 +128,7 @@ static float grainLayer(float2 g, uint seed) {
          + valueNoise(rot * rot * g * 0.43 + 83.0, seed + 23u) * 0.3;
 }
 
-fragment float4 f35Film(VertexOut in, constant Uniforms &u [[buffer(0)]],
+fragment float4 f35Film(VertexOut in [[stage_in]], constant Uniforms &u [[buffer(0)]],
                         texture2d<float> src [[texture(0)]], texture2d<float> hi [[texture(1)]],
                         sampler smp [[sampler(0)]]) {
     float r2;

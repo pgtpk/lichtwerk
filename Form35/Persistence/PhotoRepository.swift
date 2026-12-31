@@ -12,7 +12,7 @@ enum StorageError: LocalizedError {
     }
 }
 
-/// Dateiablage der App: Originale und ihre Metadaten liegen in getrennten Ordnern unter einem Wurzelordner.
+/// Dateiablage der App: Originale, Metadaten und Rollen liegen in getrennten Ordnern unter einem Wurzelordner.
 struct FileStorage: Sendable {
     /// Unter dieser Reserve wird nicht mehr ausgelöst.
     static let minimumFreeBytes: Int64 = 200 * 1024 * 1024
@@ -20,10 +20,12 @@ struct FileStorage: Sendable {
     let root: URL
     var originals: URL { root.appendingPathComponent("Originals", isDirectory: true) }
     var records: URL { root.appendingPathComponent("Records", isDirectory: true) }
+    var rolls: URL { root.appendingPathComponent("Rolls", isDirectory: true) }
+    var recipes: URL { root.appendingPathComponent("recipes.json") }
 
     init(root: URL) throws {
         self.root = root
-        for folder in [originals, records] {
+        for folder in [originals, records, rolls] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
     }
@@ -49,13 +51,20 @@ struct FileStorage: Sendable {
 protocol PhotoRepository: Sendable {
     /// Sichert erst das Original, dann die Metadaten. Beide Schreibvorgänge sind atomar.
     func save(original: Data, record: ShotRecord) async throws
+    /// Schreibt geänderte Metadaten. Das Original bleibt unberührt.
+    func update(_ record: ShotRecord) async throws
     /// Alle lesbaren Aufnahmen, älteste zuerst.
     func loadAll() async -> [ShotRecord]
+    func save(_ roll: Roll) async throws
+    func loadRolls() async -> [Roll]
+    func saveRecipes(_ recipes: [Recipe]) async throws
+    func loadRecipes() async -> [Recipe]
     func originalURL(for record: ShotRecord) -> URL
     func ensureFreeSpace() throws
 }
 
 /// Ablage auf Dateibasis. Eine Aufnahme gilt erst als vorhanden, wenn Original und Metadaten vollständig geschrieben sind.
+/// Jede Datei wird atomar ersetzt; ein Abbruch mitten im Schreiben lässt den alten Stand stehen.
 actor FilePhotoRepository: PhotoRepository {
     private let storage: FileStorage
     private let encoder: JSONEncoder
@@ -73,27 +82,41 @@ actor FilePhotoRepository: PhotoRepository {
     }
 
     func save(original: Data, record: ShotRecord) async throws {
-        let originalURL = storage.originals.appendingPathComponent(record.originalFile)
-        let recordURL = storage.records.appendingPathComponent(record.id.uuidString + ".json")
         do {
-            try original.write(to: originalURL, options: .atomic)
-            try encoder.encode(record).write(to: recordURL, options: .atomic)
+            try original.write(to: storage.originals.appendingPathComponent(record.originalFile), options: .atomic)
+            try write(record, to: recordURL(record))
         } catch {
             throw StorageError.writeFailed
         }
     }
 
+    func update(_ record: ShotRecord) async throws {
+        try write(record, to: recordURL(record))
+    }
+
     func loadAll() async -> [ShotRecord] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: storage.records, includingPropertiesForKeys: nil)) ?? []
-        var result: [ShotRecord] = []
-        for file in files where file.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: file),
-                  let record = try? decoder.decode(ShotRecord.self, from: data),
-                  FileManager.default.fileExists(atPath: storage.originals.appendingPathComponent(record.originalFile).path)
-            else { continue }
-            result.append(record)
-        }
-        return result.sorted { $0.capturedAt < $1.capturedAt }
+        let records: [ShotRecord] = readAll(in: storage.records)
+        return records
+            .filter { FileManager.default.fileExists(atPath: storage.originals.appendingPathComponent($0.originalFile).path) }
+            .sorted { $0.capturedAt < $1.capturedAt }
+    }
+
+    func save(_ roll: Roll) async throws {
+        try write(roll, to: storage.rolls.appendingPathComponent(roll.id.uuidString + ".json"))
+    }
+
+    func loadRolls() async -> [Roll] {
+        let rolls: [Roll] = readAll(in: storage.rolls)
+        return rolls.sorted { $0.number < $1.number }
+    }
+
+    func saveRecipes(_ recipes: [Recipe]) async throws {
+        try write(recipes, to: storage.recipes)
+    }
+
+    func loadRecipes() async -> [Recipe] {
+        guard let data = try? Data(contentsOf: storage.recipes) else { return [] }
+        return (try? decoder.decode([Recipe].self, from: data)) ?? []
     }
 
     nonisolated func originalURL(for record: ShotRecord) -> URL {
@@ -102,5 +125,26 @@ actor FilePhotoRepository: PhotoRepository {
 
     nonisolated func ensureFreeSpace() throws {
         try storage.ensureFreeSpace()
+    }
+
+    private func recordURL(_ record: ShotRecord) -> URL {
+        storage.records.appendingPathComponent(record.id.uuidString + ".json")
+    }
+
+    private func write<Value: Encodable>(_ value: Value, to url: URL) throws {
+        do {
+            try encoder.encode(value).write(to: url, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed
+        }
+    }
+
+    /// Liest jede JSON-Datei eines Ordners; beschädigte Dateien werden übersprungen, die übrigen bleiben lesbar.
+    private func readAll<Value: Decodable>(in folder: URL) -> [Value] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+            guard let data = try? Data(contentsOf: file) else { return nil }
+            return try? decoder.decode(Value.self, from: data)
+        }
     }
 }

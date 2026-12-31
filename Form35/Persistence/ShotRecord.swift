@@ -1,7 +1,7 @@
 import Foundation
 
 /// Normierter Ausschnitt im hochkant ausgerichteten Originalbild, Ursprung oben links.
-struct CropRect: Codable, Equatable, Sendable {
+struct CropRect: Codable, Hashable, Sendable {
     var x: Double
     var y: Double
     var width: Double
@@ -9,9 +9,9 @@ struct CropRect: Codable, Equatable, Sendable {
 }
 
 /// Metadaten einer Aufnahme. Liegt als JSON neben der unveränderten Originaldatei.
-/// Der Ausschnitt wird nur beschrieben, nie in das Original geschrieben.
-struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
-    static let currentSchemaVersion = 1
+/// Reale Aufnahmewerte und simulierte Filmwerte stehen getrennt; das Original wird nie verändert.
+struct ShotRecord: Codable, Hashable, Identifiable, Sendable {
+    static let currentSchemaVersion = 2
 
     var schemaVersion = ShotRecord.currentSchemaVersion
     var id: UUID
@@ -29,8 +29,104 @@ struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
     var pixelWidth: Int
     var pixelHeight: Int
 
+    // Simulierte Filmwerte
+    var rollID: UUID?
+    var frameNumber = 0
+    var filmID = "color400"
+    var lensID = "neutral"
+    /// Zufallswert für das Korn. Bleibt für die Lebensdauer der Aufnahme gleich.
+    var seed: UInt32 = 0
+    var settings = DevelopmentSettings.neutral
+    var favorite = false
+
     /// Auflösung des Ausschnitts in Megapixeln.
     var megapixels: Double {
         Double(pixelWidth) * Double(pixelHeight) * crop.width * crop.height / 1_000_000
     }
+
+    /// Pixelgröße des Ausschnitts.
+    var cropPixelSize: (width: Int, height: Int) {
+        (Int((Double(pixelWidth) * crop.width).rounded()), Int((Double(pixelHeight) * crop.height).rounded()))
+    }
+}
+
+extension ShotRecord {
+    /// Liest auch Aufnahmen der ersten Entwicklungsstufe, denen die Filmwerte noch fehlen.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        id = try c.decode(UUID.self, forKey: .id)
+        capturedAt = try c.decode(Date.self, forKey: .capturedAt)
+        originalFile = try c.decode(String.self, forKey: .originalFile)
+        crop = try c.decode(CropRect.self, forKey: .crop)
+        focalLength = try c.decode(Int.self, forKey: .focalLength)
+        baseFocalLength = try c.decode(Double.self, forKey: .baseFocalLength)
+        iso = try c.decodeIfPresent(Double.self, forKey: .iso)
+        exposureTime = try c.decodeIfPresent(Double.self, forKey: .exposureTime)
+        exposureBias = try c.decodeIfPresent(Double.self, forKey: .exposureBias) ?? 0
+        pixelWidth = try c.decode(Int.self, forKey: .pixelWidth)
+        pixelHeight = try c.decode(Int.self, forKey: .pixelHeight)
+        rollID = try c.decodeIfPresent(UUID.self, forKey: .rollID)
+        frameNumber = try c.decodeIfPresent(Int.self, forKey: .frameNumber) ?? 0
+        filmID = try c.decodeIfPresent(String.self, forKey: .filmID) ?? "color400"
+        lensID = try c.decodeIfPresent(String.self, forKey: .lensID) ?? "neutral"
+        seed = try c.decodeIfPresent(UInt32.self, forKey: .seed) ?? UInt32(truncatingIfNeeded: id.hashValue)
+        settings = try c.decodeIfPresent(DevelopmentSettings.self, forKey: .settings) ?? .neutral
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+    }
+}
+
+enum RollMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case digital, analog, purist
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .digital: "Digital"
+        case .analog: "Analog"
+        case .purist: "Purist"
+        }
+    }
+}
+
+/// Eine Filmrolle. Im Modus Digital gibt es eine fortlaufende Rolle ohne Ende;
+/// Analog und Purist legen Film und Länge fest und werden gemeinsam entwickelt.
+struct Roll: Codable, Hashable, Identifiable, Sendable {
+    var id = UUID()
+    var number: Int
+    var mode: RollMode
+    var filmID: String?
+    /// Nur im Modus Purist festgelegt.
+    var lensID: String?
+    /// `nil` bedeutet unbegrenzt.
+    var length: Int?
+    var createdAt: Date
+    var developedAt: Date?
+
+    var isDeveloped: Bool { mode == .digital || developedAt != nil }
+}
+
+/// Zählwerk und Regeln der Filmrollen, ohne Ablage und ohne Oberfläche.
+enum RollLogic {
+    static func isFull(_ roll: Roll, exposed: Int) -> Bool {
+        guard let length = roll.length else { return false }
+        return exposed >= length
+    }
+
+    static func nextFrameNumber(exposed: Int) -> Int { exposed + 1 }
+
+    static func counterText(_ roll: Roll?, exposed: Int) -> String {
+        guard let roll, let length = roll.length else { return String(format: "%03d", exposed) }
+        return String(format: "%02d / %d", exposed, length)
+    }
+
+    /// Im laufenden Analog- oder Purist-Film bleibt der Film fest.
+    static func canChangeFilm(active: Roll?) -> Bool { active == nil }
+
+    /// Im Purist-Modus bleibt auch das Objektiv fest.
+    static func canChangeLens(active: Roll?) -> Bool { active?.mode != .purist }
+
+    /// Bildkontrolle gibt es bei Purist erst nach der Entwicklung.
+    static func canReview(active: Roll?) -> Bool { active?.mode != .purist }
 }
