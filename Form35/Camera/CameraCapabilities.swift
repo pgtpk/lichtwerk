@@ -54,12 +54,16 @@ struct CameraCapabilities: Equatable, Sendable {
         return 18.0 / tan(fov * .pi / 360)
     }
 
-    /// Klassische Zeiten, die das Gerät tatsächlich belichten kann.
+    /// Zeiten am Einstellrad, längste zuerst: bis 10 s, dann die klassische Reihe bis zur kürzesten Zeit des Sensors.
+    /// Zeiten jenseits der längsten Einzelbelichtung des Sensors rechnet die App aus mehreren Bildern zusammen.
     var shutterSteps: [Double] {
-        let steps = ExposureFormat.classicShutterSpeeds.filter {
-            $0 >= exposureDurationRange.lowerBound * 0.98 && $0 <= exposureDurationRange.upperBound * 1.02
-        }
-        return steps.isEmpty ? [1.0 / 60] : steps
+        let classic = ExposureFormat.classicShutterSpeeds.filter { $0 >= exposureDurationRange.lowerBound * 0.98 }
+        return ExposureFormat.longShutterSpeeds + (classic.isEmpty ? [1.0 / 60] : classic)
+    }
+
+    /// Wie viele Einzelbilder eine Zeit braucht.
+    func frameCount(for duration: Double) -> Int {
+        max(1, Int((duration / max(exposureDurationRange.upperBound, 0.001) - 0.02).rounded(.up)))
     }
 
     /// ISO-Stufen innerhalb des Sensorbereichs.
@@ -85,6 +89,15 @@ struct ExposureReading: Equatable, Sendable {
 enum ExposureCommand: Sendable {
     case automatic
     case custom(duration: Double?, iso: Float?)
+}
+
+/// Ablauf einer Langzeitbelichtung, wie die Kamera ihn ausführt.
+struct LongExposurePlan: Equatable, Sendable {
+    var frames: Int
+    var frameDuration: Double
+    var iso: Float
+    /// Um so viele Blendenstufen wird das Bild zu hell, weil die ISO nicht weiter sinken kann.
+    var overexposure: Double
 }
 
 /// Eingaben über Camera Control.

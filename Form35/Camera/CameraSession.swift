@@ -140,6 +140,17 @@ final class CameraSession: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Stellt einmal auf einen Punkt scharf und hält die Schärfe dort.
+    /// `point` ist normiert im aufrechten Sensorbild, Ursprung oben links.
+    func focus(at point: CGPoint) {
+        configureDevice { device in
+            // Die Kamera rechnet im Querformat: oben im Hochformat ist dort links.
+            let devicePoint = CGPoint(x: min(max(point.y, 0), 1), y: min(max(1 - point.x, 0), 1))
+            if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = devicePoint }
+            if device.isFocusModeSupported(.autoFocus) { device.focusMode = .autoFocus }
+        }
+    }
+
     /// Dauerlicht mit einstellbarer Helligkeit. Das Licht gehört zur Rückkamera.
     func setTorch(_ level: TorchLevel) {
         configureDevice(torch: true) { device in
@@ -156,7 +167,9 @@ final class CameraSession: NSObject, @unchecked Sendable {
 
     /// Löst aus. Bei gleichzeitiger Aufnahme liefert das Ergebnis zwei Fotos: zuerst die Kamera des Suchers.
     /// Scheitert nur die zweite Kamera, kommt das erste Foto trotzdem zurück.
-    func capturePhotos() async throws -> [CapturedPhoto] {
+    /// `primaryOnly` und `compact` gelten für die Einzelbilder einer Langzeitbelichtung:
+    /// nur die Kamera des Suchers, in der kleinsten Fotogröße des Formats und ohne aufwendige Nachbearbeitung.
+    func capturePhotos(primaryOnly: Bool = false, compact: Bool = false) async throws -> [CapturedPhoto] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.session.isRunning, let capabilities = self.capabilities else {
@@ -164,7 +177,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
                     return
                 }
                 var outputs: [(AVCapturePhotoOutput, CameraPosition)] = [(self.photoOutput, capabilities.setup.position)]
-                if let secondary = self.secondaryPhotoOutput {
+                if !primaryOnly, let secondary = self.secondaryPhotoOutput {
                     outputs.append((secondary, capabilities.setup.position.other))
                 }
                 let collector = Collector(count: outputs.count)
@@ -176,6 +189,13 @@ final class CameraSession: NSObject, @unchecked Sendable {
                         : AVCapturePhotoSettings()
                     settings.maxPhotoDimensions = output.maxPhotoDimensions
                     settings.photoQualityPrioritization = output.maxPhotoQualityPrioritization
+                    if compact {
+                        let smallest = self.device?.activeFormat.supportedMaxPhotoDimensions.min { lhs, rhs in
+                            Int(lhs.width) * Int(lhs.height) < Int(rhs.width) * Int(rhs.height)
+                        }
+                        if let smallest { settings.maxPhotoDimensions = smallest }
+                        settings.photoQualityPrioritization = .speed
+                    }
                     let id = settings.uniqueID
                     let processor = PhotoCaptureProcessor(fileExtension: useHEVC ? "heic" : "jpg", camera: position) { result in
                         self.queue.async {
@@ -200,6 +220,73 @@ final class CameraSession: NSObject, @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Stellt die Kamera für die Einzelbilder einer Langzeitbelichtung fest ein und wartet, bis die Werte gelten.
+    /// Ohne vorgegebene ISO übernimmt jedes Einzelbild die Lichtmenge der laufenden Messung.
+    private func prepareLongExposure(duration: Double, iso: Float?) async throws -> LongExposurePlan {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard self.session.isRunning, let device = self.device, let capabilities = self.capabilities,
+                      device.isExposureModeSupported(.custom)
+                else {
+                    continuation.resume(throwing: CameraError.notRunning)
+                    return
+                }
+                let format = device.activeFormat
+                let low = format.minExposureDuration.seconds
+                let high = format.maxExposureDuration.seconds
+                let frames = capabilities.frameCount(for: duration)
+                let frameDuration = min(max(duration / Double(frames), low), high)
+                let metered = device.exposureDuration.seconds * Double(device.iso) * pow(2, -Double(device.exposureTargetOffset))
+                let wanted = iso ?? Float(metered / frameDuration)
+                let used = min(max(wanted, format.minISO), format.maxISO)
+                let plan = LongExposurePlan(
+                    frames: frames, frameDuration: frameDuration, iso: used,
+                    overexposure: iso == nil ? max(0, Double(log2(used / max(wanted, 0.001)))) : 0
+                )
+                do {
+                    try device.lockForConfiguration()
+                    device.setExposureModeCustom(
+                        duration: CMTime(seconds: frameDuration, preferredTimescale: 1_000_000), iso: used
+                    ) { _ in
+                        continuation.resume(returning: plan)
+                    }
+                    device.unlockForConfiguration()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Langzeitbelichtung: so viele Einzelbilder hintereinander, wie die Zeit verlangt, zu einem Bild gemittelt.
+    /// Die Belichtung wird erst hier umgestellt; der Sucher läuft bis zum Auslösen unverändert weiter.
+    func captureLongExposure(duration: Double, iso: Float?,
+                             progress: @escaping @Sendable (Int, Int) -> Void) async throws -> (photo: CapturedPhoto, plan: LongExposurePlan) {
+        let plan = try await prepareLongExposure(duration: duration, iso: iso)
+        let stacker = LongExposureStacker()
+        var camera = CameraPosition.back
+        progress(0, plan.frames)
+        for index in 0..<plan.frames {
+            guard let frame = try await capturePhotos(primaryOnly: true, compact: plan.frames > 1).first else {
+                throw CameraError.noPhotoData
+            }
+            // Reicht eine einzige Belichtung, bleibt sie unverändert und in voller Auflösung.
+            if plan.frames == 1 {
+                progress(1, 1)
+                return (frame, plan)
+            }
+            camera = frame.camera
+            try stacker.add(frame.data)
+            progress(index + 1, plan.frames)
+        }
+        let result = try stacker.finish()
+        let photo = CapturedPhoto(
+            data: result.data, pixelWidth: result.width, pixelHeight: result.height,
+            iso: Double(plan.iso), exposureTime: duration, fileExtension: result.fileExtension, camera: camera
+        )
+        return (photo, plan)
     }
 
     /// Sammelt die Ergebnisse einer Auslösung. Wird nur auf `queue` angefasst.

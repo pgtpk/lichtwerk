@@ -83,6 +83,31 @@ struct LensProfile: Codable, Hashable, Identifiable, Sendable {
     )
 }
 
+extension LensProfile {
+    /// Blendenreihe der virtuellen Blende.
+    static let apertures: [Double] = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16]
+    /// Bei dieser Blende gilt das Profil so, wie es in der Datei steht.
+    static let referenceAperture = 2.0
+
+    /// Das Profil bei einer anderen Blende: Abgeblendet gehen Vignette, Überstrahlung, Randunschärfe und
+    /// Farbsäume zurück und der Mikrokontrast steigt; ganz geschlossen nimmt die Beugung wieder Schärfe.
+    /// Die Schärfentiefe ändert sich nicht: Die Blende des iPhones ist fest.
+    func stopped(to aperture: Double?) -> LensProfile {
+        guard let aperture, aperture > 0, id != LensProfile.neutral.id else { return self }
+        let stops = 2 * log2(aperture / Self.referenceAperture)
+        let character = min(max(1 - stops / 4, 0.05), 1.25)
+        let sharpening = max(0, 1 - abs(stops - 3.5) / 3.5)
+        let diffraction = max(0, stops - 5) * 0.08
+        var lens = self
+        lens.vignetting *= character
+        lens.bloom *= character
+        lens.edgeSoftness *= character
+        lens.chromaticAberration *= character
+        lens.microcontrast += 0.14 * sharpening - diffraction
+        return lens
+    }
+}
+
 /// Virtueller Farbfilter vor dem Objektiv. Wirkt nur bei Schwarz-Weiß-Film.
 enum ColorFilter: String, Codable, CaseIterable, Identifiable, Sendable {
     case neutral, yellow, orange, red, green, blue

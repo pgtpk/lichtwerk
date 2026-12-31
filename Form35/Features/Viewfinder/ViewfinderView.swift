@@ -7,6 +7,7 @@ struct PreviewState: Equatable {
     var film: FilmProfile
     var lens: LensProfile
     var filter: ColorFilter
+    var aperture: Double
     var geometry: ViewfinderGeometry
     /// Die von Bedienelementen freie Fläche, normiert auf die Ansicht. Der Rahmen liegt darin.
     var viewport: CGRect
@@ -113,7 +114,7 @@ struct MetalPreview: UIViewRepresentable {
                 // Fester Seed: Das Korn im Sucher steht still und flackert nicht.
                 return FilmMath.uniforms(
                     film: state.film, lens: state.lens,
-                    settings: DevelopmentSettings(filter: state.filter), seed: 7, view: renderView
+                    settings: DevelopmentSettings(filter: state.filter, aperture: state.aperture), seed: 7, view: renderView
                 )
             }
         }

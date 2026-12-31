@@ -13,6 +13,8 @@ final class Library {
     private(set) var selectedFilmID: String
     private(set) var selectedLensID: String
     private(set) var filter: ColorFilter
+    /// Virtuelle Blende des Objektivprofils.
+    private(set) var aperture: Double
     /// Kurze Meldung für die Oberfläche.
     var notice: String?
 
@@ -27,6 +29,8 @@ final class Library {
         selectedFilmID = defaults.string(forKey: "form35.film") ?? "mono400"
         selectedLensID = defaults.string(forKey: "form35.lens") ?? "classic50"
         filter = ColorFilter(rawValue: defaults.string(forKey: "form35.filter") ?? "") ?? .neutral
+        let stored = defaults.double(forKey: "form35.aperture")
+        aperture = LensProfile.apertures.contains(stored) ? stored : LensProfile.referenceAperture
         if profiles.loadError != nil {
             notice = "Die Filmprofile ließen sich nicht lesen. Es gilt ein neutrales Ersatzprofil."
         }
@@ -57,6 +61,11 @@ final class Library {
         guard !lenses.isEmpty else { return }
         let index = lenses.firstIndex { $0.id == lens.id } ?? 0
         selectLens(lenses[((index + delta) % lenses.count + lenses.count) % lenses.count].id)
+    }
+
+    func selectAperture(_ value: Double) {
+        aperture = value
+        defaults.set(value, forKey: "form35.aperture")
     }
 
     func selectFilter(_ value: ColorFilter) {
@@ -147,6 +156,19 @@ final class Library {
         } catch {
             notice = "Die Änderung ließ sich nicht sichern."
         }
+    }
+
+    /// Löscht eine Aufnahme endgültig. Liefert `false`, wenn das nicht gelang.
+    @discardableResult
+    func delete(_ shot: ShotRecord) async -> Bool {
+        do {
+            try await repository?.delete(shot)
+        } catch {
+            notice = "Die Aufnahme ließ sich nicht löschen."
+            return false
+        }
+        shots.removeAll { $0.id == shot.id }
+        return true
     }
 
     func toggleFavorite(_ shot: ShotRecord) async {

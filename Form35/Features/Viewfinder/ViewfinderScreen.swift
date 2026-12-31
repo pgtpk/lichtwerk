@@ -18,6 +18,8 @@ struct ViewfinderScreen: View {
     @State private var dim = 0.45
     @State private var blackout = false
     @State private var lensFlash = 0
+    @State private var focusPoint: CGPoint?
+    @State private var focusTick = 0
 
     /// Griff 18, Wertezeile 34, Brennweiten 44, Auslöser 96.
     private let controlsHeight: CGFloat = 192
@@ -44,10 +46,13 @@ struct ViewfinderScreen: View {
                     onCapture: shoot
                 )
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(Motion.fade) { overlaysHidden.toggle() }
+                .onTapGesture(coordinateSpace: .local) { point in
+                    tap(at: point, size: size, viewport: viewport)
                 }
                 .gesture(lensSwipe)
+
+                FocusMark(point: focusPoint, trigger: focusTick)
+                    .allowsHitTesting(false)
 
                 Color.black
                     .opacity(blackout ? 1 : 0)
@@ -67,6 +72,20 @@ struct ViewfinderScreen: View {
                 stateMessage
                     .frame(width: viewport.width, height: viewport.height)
                     .offset(y: viewport.minY)
+
+                if let progress = model.longExposure {
+                    TagLabel(text: progress.total > 1 ? "Belichtung \(progress.done) / \(progress.total)" : "Belichtung")
+                        .position(x: viewport.midX, y: viewport.midY)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+
+                if model.manualFocus {
+                    focusRuler
+                        .frame(width: viewport.width - 32, height: 46)
+                        .offset(y: viewport.maxY - 46 - 48)
+                        .transition(.opacity)
+                }
 
                 controls
                     .frame(height: controlsHeight)
@@ -93,7 +112,47 @@ struct ViewfinderScreen: View {
                 .accessibilityHidden(!panelOpen)
             }
             .animation(Motion.settle, value: model.focal)
+            .animation(Motion.fade, value: model.manualFocus)
         }
+    }
+
+    /// Im manuellen Fokus: Schärfe direkt am Lineal ziehen. Der Wert bleibt, bis er geändert wird.
+    private var focusRuler: some View {
+        HStack(spacing: Spacing.xs) {
+            Text("Nah")
+            Ruler(
+                value: (Double(model.lensPosition) * 100).rounded() / 100, range: 0...1, step: 0.01, neutral: -1,
+                onChange: { model.setLensPosition(Float($0)) },
+                onEnd: {}
+            )
+            .accessibilityLabel("Fokus, nah bis fern")
+            Text("Fern")
+        }
+        .font(Typography.label)
+        .foregroundStyle(Palette.ivory.opacity(0.7))
+        .padding(.horizontal, Spacing.s)
+        .background(Palette.carbon.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .environment(\.theme, .overImage)
+    }
+
+    /// Tipp in den Sucher: im manuellen Fokus stellt er auf den Punkt scharf, sonst blendet er die Anzeigen aus oder ein.
+    private func tap(at point: CGPoint, size: CGSize, viewport: CGRect) {
+        guard model.manualFocus else {
+            withAnimation(Motion.fade) { overlaysHidden.toggle() }
+            return
+        }
+        let state = previewState(viewport: viewport, size: size)
+        let visible = state.geometry.fullBleed(viewAspect: size.width / max(size.height, 1), viewport: state.viewport).visible
+        let sensor = CGPoint(
+            x: visible.minX + point.x / max(size.width, 1) * visible.width,
+            y: visible.minY + point.y / max(size.height, 1) * visible.height
+        )
+        // Außerhalb des Sensorbilds gibt es nichts scharfzustellen.
+        guard (0...1).contains(sensor.x), (0...1).contains(sensor.y) else { return }
+        model.focus(at: sensor)
+        focusPoint = point
+        focusTick += 1
     }
 
     // MARK: - Sucher
@@ -101,7 +160,7 @@ struct ViewfinderScreen: View {
     private func previewState(viewport: CGRect, size: CGSize) -> PreviewState {
         PreviewState(
             film: app.library.film, lens: app.library.lens, filter: app.library.effectiveFilter,
-            geometry: model.geometry,
+            aperture: app.library.aperture, geometry: model.geometry,
             viewport: CGRect(
                 x: 0, y: viewport.minY / max(size.height, 1),
                 width: 1, height: viewport.height / max(size.height, 1)
@@ -205,14 +264,14 @@ struct ViewfinderScreen: View {
 
             Button { setPanel(true) } label: {
                 ControlSummary(
-                    duration: model.reading.duration, iso: model.reading.iso,
+                    duration: model.displayedShutter, iso: model.reading.iso,
                     offset: model.meterOffset, mode: model.mode
                 )
                 .frame(height: 34)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Belichtung")
-            .accessibilityValue("\(ExposureFormat.shutter(model.reading.duration)), ISO \(ExposureFormat.iso(model.reading.iso)), \(model.mode.title)")
+            .accessibilityValue("\(ExposureFormat.shutter(model.displayedShutter)), ISO \(ExposureFormat.iso(model.reading.iso)), \(model.mode.title)")
 
             HStack(spacing: 0) {
                 TorchButton()
@@ -308,8 +367,8 @@ private struct LensFlash: View {
     var body: some View {
         VStack(spacing: 10) {
             Text(name)
-                .font(.system(size: 22, weight: .semibold))
-                .tracking(1.2)
+                .font(.system(size: 17, weight: .semibold))
+                .tracking(0.6)
                 .foregroundStyle(Palette.ivory)
             HStack(spacing: 6) {
                 ForEach(0..<max(count, 1), id: \.self) { dot in
@@ -332,6 +391,31 @@ private struct LensFlash: View {
             withAnimation(Motion.fade) { visible = false }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Zeigt kurz, worauf scharfgestellt wurde.
+private struct FocusMark: View {
+    let point: CGPoint?
+    let trigger: Int
+    @State private var visible = false
+
+    var body: some View {
+        if let point {
+            Rectangle()
+                .strokeBorder(Palette.brass, lineWidth: 1.5)
+                .frame(width: 64, height: 64)
+                .scaleEffect(visible ? 1 : 1.3)
+                .opacity(visible ? 1 : 0)
+                .position(point)
+                .task(id: trigger) {
+                    visible = false
+                    withAnimation(Motion.quick) { visible = true }
+                    try? await Task.sleep(for: .seconds(1.2))
+                    withAnimation(Motion.fade) { visible = false }
+                }
+                .accessibilityHidden(true)
+        }
     }
 }
 

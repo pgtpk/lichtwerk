@@ -84,7 +84,8 @@ enum FilmMath {
         return SIMD3(Float(raw[0] / sum), Float(raw[1] / sum), Float(raw[2] / sum))
     }
 
-    static func uniforms(film: FilmProfile, lens: LensProfile, settings: DevelopmentSettings, seed: UInt32, view: RenderView) -> RenderUniforms {
+    static func uniforms(film: FilmProfile, lens profile: LensProfile, settings: DevelopmentSettings, seed: UInt32, view: RenderView) -> RenderUniforms {
+        let lens = profile.stopped(to: settings.aperture)
         var u = RenderUniforms()
         func rect(_ r: CGRect) -> SIMD4<Float> { SIMD4(Float(r.minX), Float(r.minY), Float(r.width), Float(r.height)) }
         func triple(_ v: [Double], _ w: Double) -> SIMD4<Float> { SIMD4(Float(v[0]), Float(v[1]), Float(v[2]), Float(w)) }

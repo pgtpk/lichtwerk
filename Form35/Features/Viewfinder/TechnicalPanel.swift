@@ -22,9 +22,10 @@ struct TechnicalPanel: View {
                 .accessibilityLabel("Technische Einstellungen schließen")
 
             HStack(spacing: Spacing.xs) {
-                readout("Zeit", ExposureFormat.shutter(model.reading.duration), .shutter)
-                readout("Sensor-ISO", ExposureFormat.iso(model.reading.iso), .iso)
+                readout("Zeit", ExposureFormat.shutter(model.displayedShutter), .shutter)
+                readout("ISO", ExposureFormat.iso(model.reading.iso), .iso)
                 readout("Korrektur", ExposureFormat.stops(model.exposureBias), .bias)
+                readout("Blende", ExposureFormat.aperture(app.library.aperture), .aperture)
             }
 
             Dial(labels: model.dialLabels, selection: $dialSelection)
@@ -96,6 +97,9 @@ struct TechnicalPanel: View {
         .onChange(of: dialSelection) { _, index in
             if let index, index != model.dialIndex { model.setDialIndex(index) }
         }
+        .onChange(of: model.selectedShutter) { _, _ in
+            if model.dialParameter == .shutter { dialSelection = model.dialIndex }
+        }
         .onChange(of: model.exposureBias) { _, _ in
             // Camera Control kann die Korrektur von außen ändern.
             if model.dialParameter == .bias { dialSelection = model.dialIndex }
@@ -122,8 +126,9 @@ struct TechnicalPanel: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .padding(Spacing.s)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, Spacing.s)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .background(selected ? theme.fill : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? theme.line : .clear))

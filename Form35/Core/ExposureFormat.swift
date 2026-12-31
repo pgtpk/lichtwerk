@@ -33,6 +33,14 @@ enum ExposureFormat {
         return (value > 0 ? "+" : "−") + String(format: "%.1f", abs(value))
     }
 
+    /// „ƒ2“, „ƒ2.8“, „ƒ11“.
+    static func aperture(_ value: Double) -> String {
+        value == value.rounded() ? "ƒ\(Int(value))" : String(format: "ƒ%.1f", value)
+    }
+
+    /// Längere Zeiten als diese rechnet die App aus mehreren Einzelbildern zusammen.
+    static let longShutterSpeeds: [Double] = [10, 8, 4, 2]
+
     static func iso(_ value: Float) -> String {
         value > 0 ? "\(Int(value.rounded()))" : "–"
     }

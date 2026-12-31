@@ -16,8 +16,13 @@ struct DevelopmentSettings: Codable, Hashable, Sendable {
     var temperature: Double = 0
     var saturation: Double = 1
     var filter: ColorFilter = .neutral
+    /// Virtuelle Blende, mit der das Objektivprofil gerechnet wird. `nil` heißt Bezugsblende.
+    var aperture: Double?
 
     static let neutral = DevelopmentSettings()
+
+    /// Alle Regler zurück auf Anfang; Filter und Blende gehören zur Aufnahme und bleiben.
+    var cleared: DevelopmentSettings { DevelopmentSettings(filter: filter, aperture: aperture) }
 }
 
 /// Die Regler der Dunkelkammer.

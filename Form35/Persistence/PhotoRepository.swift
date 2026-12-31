@@ -3,9 +3,11 @@ import Foundation
 enum StorageError: LocalizedError {
     case lowDiskSpace
     case writeFailed
+    case deleteFailed
 
     var errorDescription: String? {
         switch self {
+        case .deleteFailed: "Die Aufnahme ließ sich nicht löschen."
         case .lowDiskSpace: "Der Speicher ist fast voll. Die Aufnahme wurde nicht ausgelöst."
         case .writeFailed: "Die Aufnahme ließ sich nicht sichern."
         }
@@ -53,6 +55,8 @@ protocol PhotoRepository: Sendable {
     func save(original: Data, record: ShotRecord) async throws
     /// Schreibt geänderte Metadaten. Das Original bleibt unberührt.
     func update(_ record: ShotRecord) async throws
+    /// Löscht eine Aufnahme endgültig: Metadaten und Original.
+    func delete(_ record: ShotRecord) async throws
     /// Alle lesbaren Aufnahmen, älteste zuerst.
     func loadAll() async -> [ShotRecord]
     func save(_ roll: Roll) async throws
@@ -92,6 +96,18 @@ actor FilePhotoRepository: PhotoRepository {
 
     func update(_ record: ShotRecord) async throws {
         try write(record, to: recordURL(record))
+    }
+
+    func delete(_ record: ShotRecord) async throws {
+        // Erst die Metadaten: Bricht der Vorgang ab, bleibt höchstens eine Datei ohne Eintrag zurück, nie ein Eintrag ohne Bild.
+        let files = [recordURL(record), storage.originals.appendingPathComponent(record.originalFile)]
+        for file in files where FileManager.default.fileExists(atPath: file.path) {
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch {
+                throw StorageError.deleteFailed
+            }
+        }
     }
 
     func loadAll() async -> [ShotRecord] {

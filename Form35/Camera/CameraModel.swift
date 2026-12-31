@@ -19,7 +19,7 @@ enum ExposureMode: String, CaseIterable, Identifiable, Sendable {
 
 /// Welcher Wert am Einstellrad liegt.
 enum DialParameter: Sendable {
-    case shutter, iso, bias
+    case shutter, iso, bias, aperture
 }
 
 /// Zustand der Kamera für die Oberfläche. Lebt auf dem MainActor; die Session arbeitet auf ihrer eigenen Queue.
@@ -48,6 +48,9 @@ final class CameraModel {
     private(set) var torch = TorchLevel.off
     /// Helligkeit, mit der das Licht beim nächsten Einschalten leuchtet.
     private(set) var torchPreference = TorchLevel.full
+    /// Fortschritt einer laufenden Langzeitbelichtung: belichtete und geplante Einzelbilder.
+    private(set) var longExposure: (done: Int, total: Int)?
+    private var lastFocusChange = Date.distantPast
     var dialParameter: DialParameter = .bias
     var focal: FocalLength = .f50
     /// Kurze Meldung für die Oberfläche; verschwindet von selbst.
@@ -119,6 +122,8 @@ final class CameraModel {
             applyExposure()
             session.setTorch(caps.hasTorch ? torch : .off)
             if !caps.hasTorch { torch = .off }
+            // Ein gesetzter Fokus bleibt gesetzt, auch nach einer Pause der Kamera.
+            if manualFocus { session.setFocus(lensPosition: lensPosition) }
             startPolling()
         } catch CameraError.dualUnavailable where wanted.dual {
             notice = CameraError.dualUnavailable.errorDescription
@@ -188,11 +193,21 @@ final class CameraModel {
         mode == .auto ? Double(reading.offset) + exposureBias : Double(reading.offset)
     }
 
+    /// Die am Rad gewählte Zeit.
+    var selectedShutter: Double { shutterSteps[min(shutterIndex, shutterSteps.count - 1)] }
+
+    /// Zeiten, bei denen der Sucher stocken würde, wirken erst beim Auslösen. Bis dahin misst der Sucher automatisch.
+    var isShutterDeferred: Bool { mode != .auto && selectedShutter > 1.0 / 15 + 0.001 }
+
+    /// Was die Wertezeile als Zeit zeigt: die gewählte, wenn sie erst beim Auslösen gilt, sonst die gemessene.
+    var displayedShutter: Double { isShutterDeferred ? selectedShutter : reading.duration }
+
     var dialLabels: [String] {
         switch dialParameter {
         case .shutter: shutterSteps.map(ExposureFormat.shutter)
         case .iso: isoSteps.map(ExposureFormat.iso)
         case .bias: ExposureBias.values.map(ExposureFormat.stops)
+        case .aperture: LensProfile.apertures.map(ExposureFormat.aperture)
         }
     }
 
@@ -201,6 +216,7 @@ final class CameraModel {
         case .shutter: shutterIndex
         case .iso: isoIndex
         case .bias: nearestIndex(in: ExposureBias.values, to: exposureBias, logarithmic: false)
+        case .aperture: nearestIndex(in: LensProfile.apertures, to: library.aperture)
         }
     }
 
@@ -210,6 +226,7 @@ final class CameraModel {
         case .shutter: mode != .auto
         case .iso: mode == .manual
         case .bias: mode == .auto || mode == .shutter
+        case .aperture: true
         }
     }
 
@@ -239,6 +256,10 @@ final class CameraModel {
             guard ExposureBias.values.indices.contains(index) else { return }
             guard ExposureBias.values[index] != exposureBias else { return }
             setBias(ExposureBias.values[index])
+        case .aperture:
+            guard LensProfile.apertures.indices.contains(index) else { return }
+            guard LensProfile.apertures[index] != library.aperture else { return }
+            library.selectAperture(LensProfile.apertures[index])
         }
         haptics.detent()
     }
@@ -255,7 +276,11 @@ final class CameraModel {
     /// Überträgt Modus und Werte an die Kamera. Classic koppelt die Sensor-ISO an den Nennwert des Films.
     func applyExposure() {
         guard phase == .running else { return }
-        let time = shutterSteps[min(shutterIndex, shutterSteps.count - 1)]
+        let time = selectedShutter
+        if isShutterDeferred {
+            session.setExposure(.automatic)
+            return
+        }
         switch mode {
         case .auto:
             session.setExposure(.automatic)
@@ -270,11 +295,10 @@ final class CameraModel {
 
     /// Zeitvorwahl: Die Kamera kennt sie nicht, deshalb führt die App die ISO der Messung nach.
     private func followMeter() {
-        guard mode == .shutter, reading.iso > 0 else { return }
+        guard mode == .shutter, !isShutterDeferred, longExposure == nil, reading.iso > 0 else { return }
         let error = Double(reading.offset) - exposureBias
         guard abs(error) > 0.15 else { return }
-        let time = shutterSteps[min(shutterIndex, shutterSteps.count - 1)]
-        session.setExposure(.custom(duration: time, iso: reading.iso * Float(pow(2, -error * 0.7))))
+        session.setExposure(.custom(duration: selectedShutter, iso: reading.iso * Float(pow(2, -error * 0.7))))
     }
 
     // MARK: - Fokus
@@ -296,7 +320,25 @@ final class CameraModel {
     func setLensPosition(_ value: Float) {
         guard manualFocus else { return }
         lensPosition = value
+        lastFocusChange = Date()
         session.setFocus(lensPosition: value)
+    }
+
+    /// Stellt im manuellen Fokus einmal auf einen Punkt scharf und hält die Schärfe dort.
+    /// `point` ist normiert im aufrechten Sensorbild, wie der Sucher es zeigt.
+    func focus(at point: CGPoint) {
+        guard manualFocus, phase == .running else { return }
+        // Der Sucher der Frontkamera ist gespiegelt.
+        let x = setup.position == .front ? 1 - point.x : point.x
+        lastFocusChange = Date()
+        session.focus(at: CGPoint(x: x, y: point.y))
+        haptics.detent()
+    }
+
+    /// Nach dem Scharfstellen auf einen Punkt übernimmt der Regler die Stellung, die die Kamera gefunden hat.
+    private func followLens() {
+        guard manualFocus, Date().timeIntervalSince(lastFocusChange) > 0.8 else { return }
+        if abs(reading.lensPosition - lensPosition) > 0.005 { lensPosition = reading.lensPosition }
     }
 
     // MARK: - Camera Control
@@ -325,7 +367,12 @@ final class CameraModel {
             guard let slot = await library.nextFrame() else { return }
             haptics.shutter()
             let primaryFrame = geometry.frameInSensor
-            let photos = try await session.capturePhotos()
+            let photos: [CapturedPhoto]
+            if isShutterDeferred {
+                photos = [try await captureDeferred()]
+            } else {
+                photos = try await session.capturePhotos()
+            }
             let pairID: UUID? = photos.count > 1 ? UUID() : nil
             for (index, photo) in photos.enumerated() {
                 let width = min(photo.pixelWidth, photo.pixelHeight)
@@ -355,7 +402,7 @@ final class CameraModel {
                     filmID: library.film.id,
                     lensID: library.lens.id,
                     seed: UInt32.random(in: 1...16_000_000),
-                    settings: DevelopmentSettings(filter: library.effectiveFilter),
+                    settings: DevelopmentSettings(filter: library.effectiveFilter, aperture: library.aperture),
                     camera: photo.camera,
                     pairID: pairID
                 )
@@ -363,12 +410,35 @@ final class CameraModel {
                 try await repository.save(original: photo.data, record: record)
                 library.add(record)
             }
-            if setup.dual, photos.count < 2 {
+            if setup.dual, photos.count < 2, !isShutterDeferred {
                 notice = "Die zweite Kamera hat kein Bild geliefert. Die erste Aufnahme ist gesichert."
             }
         } catch {
             notice = (error as? LocalizedError)?.errorDescription ?? "Die Aufnahme ist fehlgeschlagen. Bitte erneut auslösen."
         }
+    }
+
+    /// Lange Zeit: Die Belichtung wird erst jetzt umgestellt und danach wieder dem Sucher überlassen.
+    private func captureDeferred() async throws -> CapturedPhoto {
+        let iso: Float? = switch mode {
+        case .manual: isoSteps[min(isoIndex, isoSteps.count - 1)]
+        case .classic: Float(library.film.iso)
+        default: nil
+        }
+        longExposure = (0, capabilities?.frameCount(for: selectedShutter) ?? 1)
+        defer {
+            longExposure = nil
+            session.setExposure(.automatic)
+        }
+        let result = try await session.captureLongExposure(duration: selectedShutter, iso: iso) { [weak self] done, total in
+            Task { @MainActor in
+                if self?.longExposure != nil { self?.longExposure = (done, total) }
+            }
+        }
+        if result.plan.overexposure > 0.5 {
+            notice = "Zu hell für diese Zeit: etwa \(ExposureFormat.stops(result.plan.overexposure)) Blendenstufen überbelichtet."
+        }
+        return result.photo
     }
 
     private func startPolling() {
@@ -379,6 +449,7 @@ final class CameraModel {
                 let value = await self.session.readExposure()
                 if value != self.reading { self.reading = value }
                 self.followMeter()
+                self.followLens()
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }

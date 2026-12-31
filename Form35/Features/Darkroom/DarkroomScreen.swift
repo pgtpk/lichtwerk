@@ -11,6 +11,8 @@ struct DarkroomScreen: View {
     @State private var session: Developer.Session?
     @State private var image: CGImage?
     @State private var history: [DevelopmentSettings] = []
+    /// Was jeder Stand im Verlauf geändert hat, in derselben Reihenfolge wie `history`.
+    @State private var labels: [String] = []
     @State private var position = 0
     @State private var showBefore = false
     @State private var tool = Tool.adjustment(.exposure)
@@ -22,12 +24,14 @@ struct DarkroomScreen: View {
     private enum Tool: Hashable {
         case adjustment(Adjustment)
         case filter
+        case history
         case recipes
 
         var title: String {
             switch self {
             case .adjustment(let adjustment): adjustment.title
             case .filter: "Filter"
+            case .history: "Verlauf"
             case .recipes: "Rezepte"
             }
         }
@@ -110,9 +114,9 @@ struct DarkroomScreen: View {
                 iconButton("arrow.uturn.backward", label: "Rückgängig", enabled: position > 0) { travel(-1) }
                 iconButton("arrow.uturn.forward", label: "Wiederholen", enabled: position < history.count - 1) { travel(1) }
                 Spacer()
-                iconButton("arrow.counterclockwise", label: "Alles zurücksetzen", enabled: shot.settings != DevelopmentSettings(filter: shot.settings.filter)) {
-                    change { $0 = DevelopmentSettings(filter: $0.filter) }
-                    commit()
+                iconButton("arrow.counterclockwise", label: "Zurück zum Original", enabled: shot.settings != shot.settings.cleared) {
+                    change { $0 = $0.cleared }
+                    commit("Original")
                 }
             }
             .padding(.horizontal, Spacing.s)
@@ -129,15 +133,21 @@ struct DarkroomScreen: View {
                             change { adjustment.set(value, in: &$0) }
                             app.camera.haptics.detent()
                         },
-                        onEnd: commit
+                        onEnd: {
+                            if let current = self.shot {
+                                commit(adjustment.title + " " + valueText(adjustment.value(in: current.settings), adjustment: adjustment))
+                            }
+                        }
                     )
                     .accessibilityLabel(adjustment.title)
                 case .filter:
                     ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
                         change { $0.filter = filter }
-                        commit()
+                        commit("Filter " + filter.title)
                     }
                     .padding(.horizontal, 20)
+                case .history:
+                    historyStrip
                 case .recipes:
                     recipes(shot)
                 }
@@ -157,7 +167,7 @@ struct DarkroomScreen: View {
             let value = adjustment.value(in: shot.settings)
             VStack(spacing: 2) {
                 Text(valueText(value, adjustment: adjustment))
-                    .font(.system(size: 30, weight: .light).monospacedDigit())
+                    .font(.system(size: 22, weight: .medium).monospacedDigit())
                     .foregroundStyle(value == adjustment.neutralValue ? theme.dim : theme.ink)
                     .contentTransition(.numericText())
                 Text(adjustment.title)
@@ -167,7 +177,7 @@ struct DarkroomScreen: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
                 change { adjustment.set(adjustment.neutralValue, in: &$0) }
-                commit()
+                commit(adjustment.title + " zurück")
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(adjustment.title) \(valueText(value, adjustment: adjustment))")
@@ -192,6 +202,7 @@ struct DarkroomScreen: View {
         let mono = library.profiles.film(shot.filmID).isMonochrome
         var list = Adjustment.allCases.filter { $0.appliesToMonochrome || !mono }.map(Tool.adjustment)
         if mono { list.append(.filter) }
+        list.append(.history)
         list.append(.recipes)
         return list
     }
@@ -240,6 +251,7 @@ struct DarkroomScreen: View {
         switch entry {
         case .adjustment(let adjustment): adjustment.value(in: shot.settings) != adjustment.neutralValue
         case .filter: shot.settings.filter != .neutral
+        case .history: position > 0
         case .recipes: false
         }
     }
@@ -274,8 +286,12 @@ struct DarkroomScreen: View {
 
                 ForEach(library.recipes) { recipe in
                     Button(recipe.name) {
-                        change { $0 = recipe.settings }
-                        commit()
+                        let kept = shot.settings
+                        change {
+                            $0 = recipe.settings
+                            $0.aperture = kept.aperture
+                        }
+                        commit(recipe.name)
                     }
                     .font(Typography.control)
                     .foregroundStyle(theme.ink)
@@ -286,6 +302,54 @@ struct DarkroomScreen: View {
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    /// Der Verlauf: jeder Stand dieser Sitzung als Marke. Antippen kehrt zu ihm zurück, ohne die späteren zu verwerfen.
+    private var historyStrip: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(history.indices, id: \.self) { index in
+                        let selected = index == position
+                        let passed = index <= position
+                        Button {
+                            jump(to: index)
+                        } label: {
+                            VStack(spacing: 7) {
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                        .fill(index == 0 ? .clear : (passed ? theme.ink : theme.line))
+                                        .frame(height: 1)
+                                    Circle()
+                                        .fill(selected ? Palette.brass : (passed ? theme.ink : theme.dim.opacity(0.5)))
+                                        .frame(width: selected ? 9 : 6, height: selected ? 9 : 6)
+                                    Rectangle()
+                                        .fill(index == history.count - 1 ? .clear : (index < position ? theme.ink : theme.line))
+                                        .frame(height: 1)
+                                }
+                                .frame(height: 10)
+                                Text(labels.indices.contains(index) ? labels[index] : "")
+                                    .font(.system(size: 12, weight: selected ? .semibold : .medium).monospacedDigit())
+                                    .foregroundStyle(selected ? theme.ink : theme.dim)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10)
+                            }
+                            .frame(minWidth: 84, minHeight: Spacing.touch)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(index)
+                        .accessibilityLabel("Stand \(index + 1): \(labels.indices.contains(index) ? labels[index] : "")")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .onAppear { reader.scrollTo(position, anchor: .center) }
+            .onChange(of: position) { _, value in
+                withAnimation(Motion.quick) { reader.scrollTo(value, anchor: .center) }
+            }
         }
     }
 
@@ -318,6 +382,7 @@ struct DarkroomScreen: View {
         }
         shot = target
         history = [target.settings]
+        labels = ["Geöffnet"]
         position = 0
         if !tools(for: target).contains(tool) { tool = .adjustment(.exposure) }
         session = await app.developer?.makeSession(for: target, maxLongSide: 1600)
@@ -337,20 +402,26 @@ struct DarkroomScreen: View {
         shot = current
     }
 
-    /// Hält den Stand in der Rückgängig-Liste fest und sichert ihn.
-    private func commit() {
+    /// Hält den Stand im Verlauf fest und sichert ihn. Spätere Stände nach einem Rückschritt werden dabei ersetzt.
+    private func commit(_ label: String) {
         guard let shot, history.isEmpty || history[position] != shot.settings else { return }
         history = Array(history.prefix(position + 1)) + [shot.settings]
+        labels = Array(labels.prefix(position + 1)) + [label]
         position = history.count - 1
         Task { await library.update(shot) }
     }
 
     private func travel(_ delta: Int) {
-        let target = position + delta
-        guard history.indices.contains(target), var current = shot else { return }
-        position = target
+        jump(to: position + delta)
+    }
+
+    /// Kehrt zu einem Stand des Verlaufs zurück. Die späteren Stände bleiben erhalten, bis etwas Neues entsteht.
+    private func jump(to target: Int) {
+        guard history.indices.contains(target), target != position, var current = shot else { return }
+        withAnimation(Motion.quick) { position = target }
         current.settings = history[target]
         shot = current
+        app.camera.haptics.detent()
         Task { await library.update(current) }
     }
 

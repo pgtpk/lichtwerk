@@ -13,6 +13,7 @@ struct ArchiveScreen: View {
     @State private var showInfo = false
     @State private var share: ShareItem?
     @State private var busy = false
+    @State private var confirmDelete = false
 
     private var library: Library { app.library }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
@@ -39,6 +40,14 @@ struct ArchiveScreen: View {
         }
         .sheet(item: $share) { item in
             ActivitySheet(url: item.url)
+        }
+        .confirmationDialog("Diese Aufnahme löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Aufnahme löschen", role: .destructive) {
+                if let shot = current { delete(shot) }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Original und Entwicklung werden endgültig entfernt.")
         }
         .sheet(isPresented: $showInfo) {
             if let shot = current {
@@ -118,6 +127,9 @@ struct ArchiveScreen: View {
                     app.show(.camera)
                 }
                 Spacer()
+                glyph("trash", label: "Aufnahme löschen") {
+                    confirmDelete = true
+                }
                 Menu {
                     ForEach(ExportFormat.allCases) { format in
                         Button(format.title) { export(shot, format: format) }
@@ -178,9 +190,9 @@ struct ArchiveScreen: View {
     private var grid: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text("\(gridShots.count)")
-                    .font(.system(size: 30, weight: .light).monospacedDigit())
-                    .foregroundStyle(theme.ink)
+                Text(gridShots.count == 1 ? "1 Aufnahme" : "\(gridShots.count) Aufnahmen")
+                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                    .foregroundStyle(theme.dim)
                     .contentTransition(.numericText())
                 Spacer()
                 gridGlyph(favoritesOnly ? "heart.fill" : "heart", label: "Nur Favoriten") {
@@ -250,6 +262,24 @@ struct ArchiveScreen: View {
         }
         .buttonStyle(PressScale())
         .accessibilityLabel(label)
+    }
+
+    // MARK: - Löschen
+
+    /// Löscht die Aufnahme und zeigt danach die benachbarte.
+    private func delete(_ shot: ShotRecord) {
+        let shots = library.shots
+        let index = shots.firstIndex { $0.id == shot.id } ?? 0
+        let neighbour = index + 1 < shots.count ? shots[index + 1].id : (index > 0 ? shots[index - 1].id : nil)
+        Task {
+            guard await library.delete(shot) else { return }
+            app.camera.haptics.detent()
+            withAnimation(Motion.settle) {
+                selection = neighbour
+                app.archiveShotID = neighbour
+                if neighbour == nil { app.chromeHidden = false }
+            }
+        }
     }
 
     // MARK: - Export
@@ -373,11 +403,11 @@ private struct ShotInfo: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .lastTextBaseline) {
                 Text(film.name)
-                    .font(.system(size: 26, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(theme.ink)
                 Spacer()
                 Text(String(format: "%03d", shot.frameNumber))
-                    .font(.system(size: 26, weight: .light).monospacedDigit())
+                    .font(.system(size: 20, weight: .regular).monospacedDigit())
                     .foregroundStyle(theme.dim)
             }
             FilmWedge(film: film, steps: 21)
