@@ -45,6 +45,8 @@ final class CameraModel {
     private(set) var manualFocus = false
     private(set) var lensPosition: Float = 0.5
     private(set) var setup = CameraSetup()
+    /// Bei der Frontkamera: ob in die Kamera geblickt wird.
+    private(set) var gaze: GazeState = .noFace
     private(set) var torch = TorchLevel.off
     /// Helligkeit, mit der das Licht beim nächsten Einschalten leuchtet.
     private(set) var torchPreference = TorchLevel.full
@@ -72,6 +74,17 @@ final class CameraModel {
         session.setControlHandler { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
+        session.gazeTracker.setHandler { [weak self] state in
+            Task { @MainActor in self?.gazeChanged(state) }
+        }
+    }
+
+    private func gazeChanged(_ state: GazeState) {
+        let state = setup.position == .front ? state : .noFace
+        guard state != gaze else { return }
+        // Ein leichter Tick, sobald der Blick die Kamera trifft.
+        if state == .contact { haptics.detent() }
+        gaze = state
     }
 
     var geometry: ViewfinderGeometry {

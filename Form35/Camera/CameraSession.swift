@@ -10,6 +10,8 @@ final class CameraSession: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "form35.camera.session", qos: .userInitiated)
     private let videoQueue = DispatchQueue(label: "form35.camera.video", qos: .userInteractive)
     private let renderer: FilmRenderer?
+    /// Blickerkennung für Selbstaufnahmen; arbeitet nur bei der Frontkamera.
+    let gazeTracker = GazeTracker()
 
     private var session = AVCaptureSession()
     private var photoOutput = AVCapturePhotoOutput()
@@ -312,6 +314,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
         if session.isRunning { session.stopRunning() }
         renderer?.clearPreview()
         capabilities = nil
+        gazeTracker.setEnabled(false)
 
         guard let primary = Self.camera(setup.position) else { throw CameraError.noCamera }
         let newSession: AVCaptureSession = setup.dual ? AVCaptureMultiCamSession() : AVCaptureSession()
@@ -321,7 +324,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
         var secondary: AVCaptureDevice?
 
         if let renderer {
-            let tap = FrameTap(renderer: renderer)
+            let tap = FrameTap(renderer: renderer, gaze: gazeTracker)
             frameTap = tap
             video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             // Späte Bilder werden verworfen, damit sich nichts staut.
@@ -389,6 +392,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
             }
         }
         Self.useLargestPhotoDimensions(photo, device: primary)
+        gazeTracker.setEnabled(setup.position == .front)
         if let secondaryPhoto, let secondary { Self.useLargestPhotoDimensions(secondaryPhoto, device: secondary) }
         let controlsAdded = addCameraControls(to: newSession)
         newSession.commitConfiguration()
@@ -494,14 +498,17 @@ extension CameraSession: AVCaptureSessionControlsDelegate {
 /// Reicht Kamerabilder an den Renderer weiter. Läuft auf der Videoqueue.
 private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let renderer: FilmRenderer
+    private let gaze: GazeTracker
 
-    init(renderer: FilmRenderer) {
+    init(renderer: FilmRenderer, gaze: GazeTracker) {
         self.renderer = renderer
+        self.gaze = gaze
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         renderer.enqueue(pixelBuffer)
+        gaze.consider(pixelBuffer)
     }
 }
 

@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Das Filmmenü. Fährt als schmale Spalte von rechts herein; der größte Teil des Bilds bleibt frei,
-/// und der gewählte Film ist dort sofort zu sehen. Jede Zeile zeigt den Tonwertkeil des Films,
-/// gerechnet mit derselben Kurve wie das Bild.
+/// und der gewählte Film ist dort sofort zu sehen. Es spricht die Sprache der Leiste: dunkle Platte,
+/// Kapseln, der gewählte Film rot. Jede Zeile zeigt den Tonwertkeil des Films, gerechnet mit derselben
+/// Kurve wie das Bild; er zeigt auch, ob der Film schwarz-weiß oder farbig ist.
 struct FilmDrawer: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
@@ -10,7 +11,7 @@ struct FilmDrawer: View {
     @State private var drag: CGFloat = 0
 
     private var library: Library { app.library }
-    private let width: CGFloat = 232
+    private let width: CGFloat = 208
 
     var body: some View {
         let open = app.filmDrawerOpen
@@ -23,10 +24,7 @@ struct FilmDrawer: View {
             panel
                 .frame(width: width)
                 .frame(maxHeight: .infinity)
-                .background(theme.panel)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(theme.line).frame(width: 1)
-                }
+                .background(Palette.carbon.opacity(0.86))
                 .offset(x: open ? drag : width + 2)
                 .gesture(dismissDrag)
                 .accessibilityHidden(!open)
@@ -60,37 +58,38 @@ struct FilmDrawer: View {
     // MARK: - Inhalt
 
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Film")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(theme.ink)
-                Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(theme.dim)
-                        .frame(width: Spacing.touch, height: Spacing.touch)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel("Filmmenü schließen")
+        VStack(alignment: .trailing, spacing: 0) {
+            // Derselbe Pfeil an derselben Stelle wie in der Leiste: Er öffnet dort und schließt hier.
+            Button(action: close) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Palette.signalRed)
+                    .frame(width: 36, height: 36)
+                    .background(Palette.ivory.opacity(0.1))
+                    .clipShape(Circle())
+                    .frame(height: MenuBar.height)
+                    .contentShape(Rectangle())
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 4)
+            .buttonStyle(PressScale())
+            .padding(.trailing, 12)
+            .accessibilityLabel("Filmmenü schließen")
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    section("Schwarz-Weiß", films: library.profiles.films.filter(\.isMonochrome), offset: 0)
-                    section("Farbe", films: library.profiles.films.filter { !$0.isMonochrome }, offset: 6)
+                    let mono = library.profiles.films.filter(\.isMonochrome)
+                    let color = library.profiles.films.filter { !$0.isMonochrome }
+                    rows(mono, offset: 0)
+                    rows(color, offset: mono.count)
+                        .padding(.top, Spacing.s)
 
                     if library.film.isMonochrome {
-                        header("Filter")
                         FilterRow(selection: library.filter) { library.selectFilter($0) }
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 12)
+                            .padding(.top, Spacing.s)
                             .transition(.opacity)
                     }
                 }
+                .padding(.top, Spacing.xs)
                 .padding(.bottom, insets.bottom + 20)
             }
             .scrollIndicators(.hidden)
@@ -98,18 +97,8 @@ struct FilmDrawer: View {
         .padding(.top, insets.top)
     }
 
-    private func header(_ title: String) -> some View {
-        Text(title)
-            .font(Typography.label)
-            .foregroundStyle(theme.dim)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
-            .padding(.horizontal, 18)
-    }
-
-    private func section(_ title: String, films: [FilmProfile], offset: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header(title)
+    private func rows(_ films: [FilmProfile], offset: Int) -> some View {
+        VStack(spacing: 2) {
             ForEach(Array(films.enumerated()), id: \.element.id) { index, film in
                 FilmRow(film: film, selected: library.film.id == film.id, order: offset + index, visible: app.filmDrawerOpen) {
                     withAnimation(Motion.quick) { library.selectFilm(film.id) }
@@ -118,52 +107,44 @@ struct FilmDrawer: View {
                 }
             }
         }
+        .padding(.horizontal, 9)
     }
 }
 
-/// Eine Zeile des Filmmenüs in der üblichen Zeilenhöhe von iOS. Fährt beim Öffnen gestaffelt ein.
+/// Eine Zeile des Filmmenüs: eine Kapsel wie die Reiter der Leiste, der gewählte Film rot.
+/// Der Name nennt die Empfindlichkeit bereits; eine eigene ISO-Spalte gibt es deshalb nicht.
 private struct FilmRow: View {
     let film: FilmProfile
     let selected: Bool
     let order: Int
     let visible: Bool
     let action: () -> Void
-    @Environment(\.theme) private var theme
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 0) {
-                Capsule()
-                    .fill(Palette.brass)
-                    .frame(width: 3, height: selected ? 22 : 0)
-                    .frame(width: 18, height: 22, alignment: .leading)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(film.name)
-                            .font(.system(size: 15, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? theme.ink : theme.ink.opacity(0.8))
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text("\(film.iso)")
-                            .font(.system(size: 12, weight: .regular).monospacedDigit())
-                            .foregroundStyle(theme.dim)
-                    }
-                    FilmWedge(film: film, steps: 13)
-                        .frame(height: 3)
-                        .clipShape(Capsule())
-                        .opacity(selected ? 1 : 0.7)
-                }
-                .padding(.trailing, 18)
+            HStack(spacing: Spacing.xs) {
+                Text(film.name)
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(selected ? Palette.ivory : Palette.ivory.opacity(0.62))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                FilmWedge(film: film, steps: 11)
+                    .frame(width: 52, height: 4)
+                    .clipShape(Capsule())
+                    .opacity(selected ? 1 : 0.75)
             }
-            .frame(height: Spacing.touch)
-            .background(selected ? theme.fill : .clear)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(selected ? Palette.signalRed : Color.clear)
+            .clipShape(Capsule())
+            .frame(height: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
         .opacity(visible ? 1 : 0)
         .offset(x: visible ? 0 : 18)
         .animation(Motion.settle.delay(visible ? 0.03 + Double(order) * 0.018 : 0), value: visible)
-        .accessibilityLabel("\(film.name), Nennwert ISO \(film.iso)")
+        .accessibilityLabel(film.name + (film.isMonochrome ? ", Schwarz-Weiß" : ", Farbe"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -184,9 +165,9 @@ private struct FilterRow: View {
                     Circle()
                         .fill(Self.color(filter))
                         .frame(width: 16, height: 16)
-                        .overlay(Circle().strokeBorder(theme.line))
+                        .overlay(Circle().strokeBorder(Palette.ivory.opacity(0.2)))
                         .padding(5)
-                        .overlay(Circle().strokeBorder(selected ? theme.ink : .clear, lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(selected ? Palette.signalRed : .clear, lineWidth: 1.5))
                         .frame(maxWidth: .infinity, minHeight: Spacing.touch)
                         .contentShape(Rectangle())
                 }

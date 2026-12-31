@@ -54,3 +54,53 @@ final class ArchivePagerTests: XCTestCase {
         XCTAssertEqual(ArchiveFilter.pager(shots, favoritesOnly: true, keeping: nil).count, 2)
     }
 }
+
+final class GazeTests: XCTestCase {
+    /// Ein Auge als Raute zwischen x = 0,2 und 0,4; die Pupille liegt bei `pupil`.
+    private func sample(yaw: Double = 0, pitch: Double = 0, pupil: Double? = 0.5) -> GazeSample {
+        func eye(_ origin: Double) -> [CGPoint] {
+            [CGPoint(x: origin, y: 0.5), CGPoint(x: origin + 0.1, y: 0.53), CGPoint(x: origin + 0.2, y: 0.5), CGPoint(x: origin + 0.1, y: 0.47)]
+        }
+        func point(_ origin: Double) -> CGPoint? { pupil.map { CGPoint(x: origin + 0.2 * $0, y: 0.5) } }
+        return GazeSample(yaw: yaw, pitch: pitch, leftEye: eye(0.2), leftPupil: point(0.2), rightEye: eye(0.6), rightPupil: point(0.6))
+    }
+
+    func testCentredPupilsAndFrontalHeadMeanContact() {
+        XCTAssertEqual(GazeEstimator.state(for: sample()), .contact)
+        XCTAssertEqual(GazeEstimator.state(for: sample(pupil: 0.6)), .contact)
+    }
+
+    func testLookingAsideIsAway() {
+        XCTAssertEqual(GazeEstimator.state(for: sample(pupil: 0.85)), .away)
+        XCTAssertEqual(GazeEstimator.state(for: sample(pupil: 0.1)), .away)
+    }
+
+    func testTurnedOrTiltedHeadIsAway() {
+        XCTAssertEqual(GazeEstimator.state(for: sample(yaw: 0.4)), .away)
+        XCTAssertEqual(GazeEstimator.state(for: sample(pitch: -0.4)), .away)
+    }
+
+    func testNoFaceAndMissingPupils() {
+        XCTAssertEqual(GazeEstimator.state(for: nil), .noFace)
+        XCTAssertEqual(GazeEstimator.state(for: sample(pupil: nil)), .away)
+    }
+
+    func testPupilOffset() throws {
+        let eye = [CGPoint(x: 0.2, y: 0.5), CGPoint(x: 0.3, y: 0.52), CGPoint(x: 0.4, y: 0.5)]
+        XCTAssertEqual(try XCTUnwrap(GazeEstimator.pupilOffset(eye: eye, pupil: CGPoint(x: 0.3, y: 0.5))), 0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(GazeEstimator.pupilOffset(eye: eye, pupil: CGPoint(x: 0.4, y: 0.5))), 0.5, accuracy: 0.001)
+        XCTAssertNil(GazeEstimator.pupilOffset(eye: [], pupil: CGPoint(x: 0.3, y: 0.5)))
+    }
+
+    func testFilterNeedsThreeSamplesForContactAndTwoToLeave() {
+        var filter = GazeFilter()
+        XCTAssertEqual(filter.update(.contact), .noFace)
+        XCTAssertEqual(filter.update(.contact), .noFace)
+        XCTAssertEqual(filter.update(.contact), .contact)
+        // Ein einzelner Ausreißer ändert nichts.
+        XCTAssertEqual(filter.update(.away), .contact)
+        XCTAssertEqual(filter.update(.contact), .contact)
+        XCTAssertEqual(filter.update(.away), .contact)
+        XCTAssertEqual(filter.update(.away), .away)
+    }
+}

@@ -105,6 +105,12 @@ struct ViewfinderScreen: View {
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
 
+                tags
+                    .frame(width: viewport.width, height: viewport.height, alignment: .bottom)
+                    .offset(y: viewport.minY)
+                    .opacity(secondaryVisible ? 1 : 0)
+                    .allowsHitTesting(false)
+
                 LensFlash(name: app.library.lens.name, character: app.library.lens.character, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
                     .frame(width: viewport.width, height: viewport.height)
                     .offset(y: viewport.minY)
@@ -122,9 +128,10 @@ struct ViewfinderScreen: View {
                 }
 
                 if model.manualFocus {
+                    // Im Leuchtrahmen, über der Wertezeile.
                     focusRuler
-                        .frame(width: viewport.width - 32, height: 46)
-                        .offset(y: viewport.maxY - 46 - 2)
+                        .frame(width: frame.width - 16, height: 46)
+                        .offset(y: frame.maxY - 46 - 8 - 36)
                         .transition(.opacity)
                 }
 
@@ -268,6 +275,12 @@ struct ViewfinderScreen: View {
                     .opacity(infoVisible ? 1 : 0)
                     .allowsHitTesting(infoVisible)
                 Spacer(minLength: 0)
+                if model.setup.position == .front {
+                    // Bleibt bei der Selbstaufnahme stehen: Dann berührt niemand den Bildschirm.
+                    GazeMark(state: model.gaze)
+                        .padding(.trailing, 6)
+                        .transition(.opacity)
+                }
                 Button {
                     touched()
                     Task { await model.flip() }
@@ -288,14 +301,24 @@ struct ViewfinderScreen: View {
             }
             Spacer(minLength: 0)
             FrameReadout(
-                duration: model.displayedShutter, iso: model.reading.iso, offset: model.meterOffset, mode: model.mode,
-                focal: focalText, status: statusText, lens: app.library.lens.name
+                duration: model.displayedShutter, iso: model.reading.iso, offset: model.meterOffset,
+                mode: model.mode, status: statusText
             )
-            // Im manuellen Fokus liegt das Lineal am unteren Rand; die Werte rücken darüber.
-            .padding(.bottom, model.manualFocus ? 14 : 0)
             .opacity(secondaryVisible ? 1 : 0)
             .allowsHitTesting(false)
         }
+    }
+
+    /// Unter dem Leuchtrahmen, außerhalb des Bilds: links Brennweite und Auflösung, rechts das Objektiv.
+    private var tags: some View {
+        HStack {
+            TagLabel(text: focalText)
+            Spacer()
+            TagLabel(text: app.library.lens.name)
+                .accessibilityLabel("Objektiv \(app.library.lens.name)")
+        }
+        .padding(.horizontal, Spacing.s)
+        .padding(.bottom, 6)
     }
 
     private var focalText: String {
@@ -307,8 +330,6 @@ struct ViewfinderScreen: View {
 
     private var statusText: String? {
         var parts: [String] = []
-        if model.setup.position == .front { parts.append("Selfie") }
-        if model.setup.dual { parts.append("Dual") }
         if model.manualFocus { parts.append("MF") }
         let filter = app.library.effectiveFilter
         if filter != .neutral { parts.append(filter.title) }
@@ -576,16 +597,14 @@ struct IconToggle: View {
     }
 }
 
-/// Die Werte der Aufnahme im Leuchtrahmen, im Rot des Logos: Zeit, ISO, Belichtungsmesser und Modus,
-/// darunter Brennweite mit Auflösung links und das Objektiv rechts.
+/// Die Werte der Aufnahme unten im Leuchtrahmen: Zeit, ISO, Belichtungsmesser und Modus in einer Reihe,
+/// im Rot des Logos auf derselben grauen Platte wie Info-Icons und Kamerawechsel.
 private struct FrameReadout: View {
     let duration: Double
     let iso: Float
     let offset: Double
     let mode: ExposureMode
-    let focal: String
     let status: String?
-    let lens: String
 
     /// Der Belichtungsmesser zeichnet mit den Farben des Themas; hier ist alles rot.
     private static let red = Theme(
@@ -594,37 +613,58 @@ private struct FrameReadout: View {
     )
 
     var body: some View {
-        VStack(spacing: 5) {
-            HStack(spacing: 0) {
-                Text(ExposureFormat.shutter(duration))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("ISO " + ExposureFormat.iso(iso))
-                    .frame(maxWidth: .infinity)
-                MeterView(offset: offset)
-                    .frame(maxWidth: .infinity)
-                Text(mode.title)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            HStack(spacing: Spacing.xs) {
-                Text(focal)
-                Spacer(minLength: 0)
-                if let status {
-                    Text(status)
-                    Spacer(minLength: 0)
-                }
-                Text(lens)
-            }
+        HStack(spacing: 0) {
+            cell(ExposureFormat.shutter(duration))
+            cell("ISO " + ExposureFormat.iso(iso))
+            MeterView(offset: offset)
+                .padding(.horizontal, 7)
+            cell(mode.title)
+            if let status { cell(status) }
         }
-        .font(Typography.control)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        .font(.system(size: 12, weight: .medium).monospacedDigit())
         .foregroundStyle(Palette.signalRed)
         .environment(\.theme, Self.red)
-        // Ein feiner dunkler Saum hält das Rot auf hellen wie auf dunklen Motiven lesbar.
-        .shadow(color: Palette.carbon.opacity(0.6), radius: 1.5)
+        .frame(height: 28)
+        .padding(.horizontal, 3)
+        .background(Palette.carbon.opacity(0.55))
+        .clipShape(Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Belichtung")
-        .accessibilityValue("\(ExposureFormat.shutter(duration)), ISO \(ExposureFormat.iso(iso)), \(mode.title), \(focal), Objektiv \(lens)")
+        .accessibilityValue("\(ExposureFormat.shutter(duration)), ISO \(ExposureFormat.iso(iso)), \(mode.title)")
+    }
+
+    private func cell(_ text: String) -> some View {
+        Text(text)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+    }
+}
+
+/// Blickanzeige bei der Selbstaufnahme. Ohne Gesicht ein blasses Auge, bei abgewandtem Blick ein Auge mit Pfeil
+/// zur Kamera, bei Blickkontakt füllt sich die Platte rot.
+private struct GazeMark: View {
+    let state: GazeState
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: state == .contact ? "eye.fill" : "eye")
+                .font(.system(size: 13, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+            if state == .away {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 9, weight: .bold))
+                    .transition(.opacity.combined(with: .offset(y: 3)))
+            }
+        }
+        .foregroundStyle(Palette.ivory.opacity(state == .noFace ? 0.45 : 1))
+        .padding(.horizontal, 9)
+        .frame(minWidth: 36, minHeight: 30)
+        .background(state == .contact ? Palette.signalRed : Palette.carbon.opacity(0.55))
+        .clipShape(Capsule())
+        .animation(Motion.quick, value: state)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Blick")
+        .accessibilityValue(state == .contact ? "in die Kamera" : (state == .away ? "an der Kamera vorbei" : "kein Gesicht erkannt"))
     }
 }
 
