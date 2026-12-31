@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lichtwerk Kamera-Mockup</title>
+<meta name="claude:search" content="Interaktiver Mockup der iOS-Kamera-App Lichtwerk in einem iPhone-Rahmen. Nach einer Startseite bedient man einen digitalen Messsucher mit Leuchtrahmen und Vollbildmodus, zieht die technischen Einstellungen von unten ein, wählt Filmprofile und Objektive, lädt Filmrollen, entwickelt Aufnahmen in einer Dunkelkammer und blättert durch Kontaktbögen. Dunkle, reduzierte Oberfläche im Stil analoger Messsucherkameras; Filmsimulation mit Korn und Halation in WebGL.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Plan: ein dunkler Arbeitstisch, darauf das Gerät in Originalmaß (393 x 852 pt). Das Bild steht über allem; Bedienung liegt in einer ruhigen Zone darunter,
+   Technik kommt per Wisch von unten. Eine Schrift (Geist), Ziffern tabellarisch. Nur die acht Projektfarben; Signalrot bleibt Warnungen vorbehalten. */
+:root{
+  --carbon:#101110; --graphite:#202120; --gunmetal:#383A38; --ivory:#EFECE3;
+  --silver:#A6A7A2; --red:#C52B23; --paper:#E9E4D8; --brass:#AE9464;
+  --sans:"Geist",-apple-system,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --mono:"Geist Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.3,1.35,.45,1);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--carbon);color:var(--ivory);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bench{display:flex;gap:56px;justify-content:center;align-items:flex-start;padding:24px 16px 48px;flex-wrap:wrap}
+.stage{--s:1;width:calc(393px*var(--s));height:calc(852px*var(--s));flex:none;margin:12px}
+.phone{--body:var(--carbon);--panel:var(--graphite);--ink:var(--ivory);--dim:var(--silver);--line:rgba(239,236,227,.14);--fill:rgba(239,236,227,.07);
+  width:393px;height:852px;transform:scale(var(--s));transform-origin:0 0;position:relative;overflow:hidden;overflow:clip;
+  background:var(--body);color:var(--ink);border-radius:54px;box-shadow:0 0 0 10px #050505,0 0 0 11px var(--gunmetal);
+  font:14px/1.35 var(--sans);font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none;transition:background .5s var(--ease),color .5s var(--ease)}
+.phone[data-body="silver"]{--body:#C9CAC5;--panel:#BABBB6;--ink:var(--carbon);--dim:#4C4E4C;--line:rgba(16,17,16,.2);--fill:rgba(16,17,16,.07)}
+.island{position:absolute;top:11px;left:50%;width:124px;height:36px;margin-left:-62px;background:#000;border-radius:20px;z-index:30}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:var(--ink);opacity:.4;z-index:29;pointer-events:none}
+.phone.full .home,.phone.cov .home{background:var(--ivory)}
+
+.tabs{position:absolute;top:56px;left:16px;right:16px;height:40px;z-index:6;display:flex;transition:opacity .35s var(--ease),transform .5s var(--ease)}
+.tabs button{flex:1;position:relative;z-index:1;font-weight:500;font-size:14px;letter-spacing:-.005em;color:var(--dim);transition:color .3s var(--ease)}
+.tabs button[aria-selected="true"]{color:var(--ink)}
+.tabs .thumb{position:absolute;left:0;top:4px;height:32px;border-radius:16px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);transition:transform .5s var(--spring),width .5s var(--spring)}
+.phone.full .tabs{opacity:0;transform:translateY(-10px);pointer-events:none}
+
+.view{position:absolute;inset:0;padding-top:104px;display:flex;flex-direction:column;opacity:0;visibility:hidden;transform:translateY(12px);
+  transition:opacity .28s var(--ease),transform .5s var(--ease),visibility 0s .28s}
+.view.on{opacity:1;visibility:visible;transform:none;transition:opacity .45s var(--ease) .06s,transform .6s var(--ease) .06s,visibility 0s}
+.scroll{flex:1;min-height:0;overflow-y:auto;padding:8px 20px 44px;display:flex;flex-direction:column;gap:20px}
+.lbl{font-size:12px;font-weight:500;color:var(--dim);letter-spacing:.01em}
+.seg{display:flex;padding:3px;gap:3px;border-radius:12px;background:var(--fill)}
+.seg button{flex:1;min-height:38px;border-radius:9px;font-size:13px;font-weight:500;color:var(--dim);transition:background .3s var(--ease),color .3s var(--ease),transform .2s var(--ease)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--body)}
+.seg button:active,.btn:active,.chips button:active{transform:scale(.97)}
+.btn{min-height:46px;padding:0 18px;border-radius:12px;background:var(--ink);color:var(--body);font-size:14px;font-weight:600;transition:transform .2s var(--ease),opacity .3s}
+.btn.quiet{background:var(--fill);color:var(--ink);font-weight:500}
+.btn:disabled{opacity:.35;cursor:default}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:38px;padding:0 14px;border-radius:19px;background:var(--fill);font-size:13px;font-weight:500;color:var(--dim);transition:background .3s var(--ease),color .3s var(--ease),transform .2s var(--ease)}
+.chips button[aria-pressed="true"]{background:var(--ink);color:var(--body)}
+.status{font-size:13px;color:var(--dim);margin:0}
+.toast{position:absolute;left:20px;right:20px;bottom:248px;z-index:20;background:var(--paper);color:var(--carbon);padding:12px 16px;border-radius:12px;font-size:13px;font-weight:500;
+  opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .35s var(--ease),transform .5s var(--ease)}
+.toast.on{opacity:1;transform:none}
+input[type=range]{-webkit-appearance:none;appearance:none;height:40px;background:none;width:100%;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:var(--line)}
+input[type=range]::-moz-range-track{height:2px;border-radius:1px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-8px;border-radius:50%;background:var(--ink);border:0}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--ink);border:0}
+</style>
+<main class="bench">
+<div class="stage" id="stage">
+<div class="phone cov" id="phone" data-body="black">
+  <div class="island"></div>
+
+<style>
+.cover{position:absolute;inset:0;z-index:25;background:var(--carbon);color:var(--ivory);display:flex;flex-direction:column;padding:0 28px 44px;cursor:pointer;
+  transition:opacity .7s var(--ease),transform 1s var(--ease),visibility 0s 1s}
+.cover.out{opacity:0;transform:scale(1.06);visibility:hidden;pointer-events:none}
+.cover svg{width:393px;height:470px;margin:0 -28px;flex:none}
+.cover .draw{stroke-dasharray:1;stroke-dashoffset:0;animation:cvDraw 1.6s var(--ease) both}
+.cover .d2{animation-delay:.25s}.cover .d3{animation-delay:.9s}
+@keyframes cvDraw{from{stroke-dashoffset:1}}
+@keyframes cvRise{from{opacity:0;transform:translateY(14px)}}
+.cover h2{margin:0;font-size:52px;line-height:1;font-weight:600;letter-spacing:-.035em;animation:cvRise .9s var(--ease) .5s both}
+.cover .sub{margin:12px 0 0;font-size:17px;color:var(--silver);animation:cvRise .9s var(--ease) .62s both}
+.cover .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:20px;border-top:1px solid rgba(239,236,227,.14);animation:cvRise .9s var(--ease) .8s both}
+.cover .foot b{display:block;font-size:15px;font-weight:600;letter-spacing:.02em}
+.cover .foot span{font-size:13px;color:var(--silver)}
+.cover .go{height:48px;padding:0 22px;border-radius:24px;background:var(--ivory);color:var(--carbon);font-size:15px;font-weight:600;transition:transform .25s var(--ease)}
+.cover .go:active{transform:scale(.96)}
+.cover .note{margin:16px 0 0;font-size:12px;color:rgba(239,236,227,.45);animation:cvRise .9s var(--ease) .9s both}
+</style>
+  <div class="cover" id="cover">
+    <svg viewBox="0 0 393 470" fill="none" aria-hidden="true">
+      <path class="draw" pathLength="1" d="M0 262H393" stroke="#EFECE3" stroke-opacity=".16"/>
+      <circle class="draw d2" pathLength="1" cx="196.5" cy="262" r="150" stroke="#EFECE3" stroke-opacity=".38" transform="rotate(-90 196.5 262)"/>
+      <path class="draw d2" pathLength="1" d="M146 127H106.5V167 M247 127H286.5V167 M146 397H106.5V357 M247 397H286.5V357 M186.5 127h20 M186.5 397h20 M106.5 252v20 M286.5 252v20" stroke="#EFECE3" stroke-width="1.5"/>
+      <rect class="draw d3" pathLength="1" x="174.5" y="247" width="44" height="30" stroke="#AE9464" stroke-width="1.5"/>
+    </svg>
+    <h2>Lichtwerk</h2>
+    <div class="foot"><div><b id="cvFilm">MONO 400</b><span id="cvInfo">eingelegt · 50 mm</span></div><button class="go" id="cvOpen">Kamera öffnen</button></div>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Bereiche">
+    <span class="thumb" id="thumb"></span>
+    <button role="tab" data-tab="camera" aria-selected="true">Camera</button>
+    <button role="tab" data-tab="films" aria-selected="false">Films</button>
+    <button role="tab" data-tab="darkroom" aria-selected="false">Darkroom</button>
+    <button role="tab" data-tab="archive" aria-selected="false">Archive</button>
+  </nav>
+
+<style>
+#v-camera{padding:0}
+.vf{position:absolute;left:0;right:0;top:104px;height:524px;background:#000;overflow:hidden;cursor:pointer;transition:top .65s var(--ease),height .65s var(--ease)}
+.phone.full .vf{top:0;height:852px}
+.vf canvas#vfCanvas{width:100%;height:100%;display:block}
+.vf svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .3s}
+.tag{position:absolute;font-size:12px;font-weight:500;line-height:1;color:var(--ivory);background:rgba(16,17,16,.55);padding:6px 9px;border-radius:8px;pointer-events:none;transition:opacity .3s,top .65s var(--ease),bottom .65s var(--ease)}
+#tFilm{left:12px;top:12px}#tCount{right:12px;top:12px}#tFocal{left:12px;bottom:12px}#tSrc{right:12px;bottom:12px;color:var(--silver)}
+.phone.full #tFilm,.phone.full #tCount{top:62px}
+.phone.full #tFocal,.phone.full #tSrc{bottom:236px}
+#histo{position:absolute;left:12px;top:46px;width:96px;height:40px;border-radius:8px;background:rgba(16,17,16,.55);pointer-events:none;display:none}
+.phone.full #histo{top:96px}
+.vf.bare .tag,.vf.bare svg,.vf.bare #histo{opacity:0}
+.blk{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .22s}
+.blk.on{opacity:1;transition:none}
+
+.ctl{position:absolute;left:0;right:0;bottom:0;height:224px;z-index:3;display:flex;flex-direction:column;touch-action:none;transition:color .5s var(--ease)}
+.phone.full .ctl{--ink:var(--ivory);--dim:rgba(239,236,227,.66);--line:rgba(239,236,227,.3);--body:var(--carbon);color:var(--ivory)}
+.grab{height:18px;flex:none;display:grid;place-items:center;width:100%}
+.grab i{width:36px;height:4px;border-radius:2px;background:var(--dim);opacity:.55;transition:transform .3s var(--spring),opacity .3s}
+.grab:hover i{opacity:1;transform:scaleX(1.25)}
+.sum{height:34px;flex:none;display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;padding:0 16px}
+.sum button{font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px}
+.sum #sMode{color:var(--dim);font-size:13px}
+.meter{position:relative;width:72px;height:12px;flex:none}
+.meter i{position:absolute;bottom:0;width:1px;height:4px;background:var(--dim);opacity:.7}
+.meter i.z{height:9px;background:var(--ink);opacity:1}
+.meter b{position:absolute;top:0;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--ink);transition:left .45s var(--spring),background .3s}
+.meter b.off{background:var(--red)}
+.focals{height:44px;flex:none;display:flex;justify-content:center;gap:4px}
+.focals button{width:52px;font-size:14px;font-weight:500;color:var(--dim);border-radius:22px;transition:color .3s var(--ease),transform .4s var(--spring)}
+.focals button[aria-pressed="true"]{color:var(--ink);font-weight:600;transform:scale(1.14)}
+.shoot{flex:1;display:flex;align-items:center;justify-content:space-between;padding:0 44px 22px}
+.side{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--fill) center/cover;box-shadow:inset 0 0 0 1px var(--line);transition:transform .25s var(--ease)}
+.side:active{transform:scale(.92)}
+.side svg{width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#bFull .in{display:none}.phone.full #bFull .in{display:block}.phone.full #bFull .out{display:none}
+.shutter{width:74px;height:74px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ink);display:grid;place-items:center}
+.shutter::before{content:"";width:60px;height:60px;border-radius:50%;background:var(--ink);transition:transform .35s var(--spring)}
+.shutter:active::before{transform:scale(.86);transition-duration:.08s}
+
+.scrim{position:absolute;inset:0;z-index:7;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .45s var(--ease)}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--panel);border-radius:26px 26px 0 0;padding:0 20px 34px;display:flex;flex-direction:column;gap:14px;
+  transform:translateY(104%);visibility:hidden;transition:transform .6s var(--ease),background .5s var(--ease),visibility 0s .6s;touch-action:none}
+.sheet.on{transform:none;visibility:visible;transition:transform .6s var(--ease),background .5s var(--ease),visibility 0s}
+.readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.readouts button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px 12px 10px;border-radius:14px;min-height:72px;transition:background .3s var(--ease)}
+.readouts button[aria-pressed="true"]{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line)}
+.readouts .v{font-size:24px;font-weight:500;line-height:1;letter-spacing:-.02em}
+.dial{height:50px;flex:none;position:relative;border-radius:14px;background:var(--fill);overflow:hidden}
+.dial .track{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 calc(50% - 28px);scrollbar-width:none;touch-action:pan-x;transition:opacity .3s}
+.dial .track::-webkit-scrollbar{display:none}
+.dial .track button{flex:none;width:56px;scroll-snap-align:center;font-size:13px;font-weight:500;color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;transition:color .25s}
+.dial .track button::before{content:"";width:1px;height:7px;background:var(--dim);opacity:.6}
+.dial .track button.cur{color:var(--ink);font-weight:600}
+.dial .idx{position:absolute;left:50%;top:0;width:2px;height:10px;margin-left:-1px;border-radius:0 0 1px 1px;background:var(--brass);pointer-events:none}
+.dial.auto .track{opacity:.28;pointer-events:none}
+.dial .why{position:absolute;right:12px;top:6px;font-size:11px;font-weight:500;color:var(--dim);display:none}
+.dial.auto .why{display:block}
+.dimrow{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:16px}
+</style>
+  <section class="view on" id="v-camera" role="tabpanel">
+    <div class="vf" id="vf" role="button" tabindex="0" aria-label="Sucher. Antippen blendet alle Anzeigen aus oder ein.">
+      <canvas id="vfCanvas"></canvas>
+      <svg id="vfSvg" viewBox="0 0 393 524" aria-hidden="true"></svg>
+      <span class="tag" id="tFilm"></span><span class="tag" id="tCount"></span>
+      <span class="tag" id="tFocal"></span><span class="tag" id="tSrc"></span>
+      <canvas id="histo" width="96" height="40"></canvas>
+      <div class="blk" id="blk"></div>
+    </div>
+    <div class="ctl" id="ctl">
+      <button class="grab" id="grab" aria-expanded="false" aria-controls="sheet" aria-label="Technische Einstellungen einblenden"><i></i></button>
+      <div class="sum" id="sum">
+        <button data-p="S" id="sS" aria-label="Verschlusszeit einstellen"></button>
+        <button data-p="ISO" id="sISO" aria-label="Sensor-ISO einstellen"></button>
+        <button data-p="EV" aria-label="Belichtungsmesser und Korrektur"><span class="meter"></span></button>
+        <button data-p="" id="sMode" aria-label="Belichtungsmodus einstellen"></button>
+      </div>
+      <div class="focals" id="focals" role="group" aria-label="Brennweite"></div>
+      <div class="shoot">
+        <button class="side" id="bArch" aria-label="Letzte Aufnahme im Archiv öffnen"></button>
+        <button class="shutter" id="bShutter" aria-label="Auslösen"></button>
+        <button class="side" id="bFull" aria-pressed="false" aria-label="Vollbildsucher ein oder aus">
+          <svg class="out" viewBox="0 0 20 20"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg>
+          <svg class="in" viewBox="0 0 20 20"><path d="M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="scrim" id="scrim"></div>
+    <div class="sheet" id="sheet" role="dialog" aria-label="Technische Einstellungen">
+      <button class="grab" id="grab2" aria-label="Technische Einstellungen schließen"><i></i></button>
+      <div class="readouts">
+        <button id="rS" aria-pressed="true"><span class="lbl">Zeit</span><span class="v" id="vS"></span></button>
+        <button id="rISO" aria-pressed="false"><span class="lbl">Sensor-ISO</span><span class="v" id="vISO"></span></button>
+        <button id="rEV" aria-pressed="false"><span class="lbl">Messung</span><span class="v" id="vEV"></span></button>
+      </div>
+      <div class="dial" id="dial"><div class="track" id="track" tabindex="0" aria-label="Einstellrad"></div><div class="idx"></div><span class="why">automatisch</span></div>
+      <div class="seg" id="modeSeg" role="group" aria-label="Belichtungsmodus">
+        <button data-xmode="A">Auto</button><button data-xmode="S">Zeit</button><button data-xmode="M">Manuell</button><button data-xmode="C">Classic</button>
+      </div>
+      <div class="chips" role="group" aria-label="Sucheranzeigen">
+        <button data-ui="grid">Raster</button><button data-ui="peak">Peaking</button><button data-ui="zebra">Zebra</button><button data-ui="histo">Histogramm</button><button data-ui="loupe">Lupe</button>
+      </div>
+      <div class="dimrow"><label class="lbl" for="dim">Abdunklung außen</label><input type="range" id="dim" min="0" max="0.85" step="0.05" value="0.45"></div>
+      <div class="seg" id="bodySeg" role="group" aria-label="Gehäuse"><button data-body="black" aria-pressed="true">Black body</button><button data-body="silver" aria-pressed="false">Silver body</button></div>
+    </div>
+  </section>
+
+<style>
+.row{display:grid;grid-template-columns:3px 1fr 72px;gap:14px;align-items:center;min-height:52px;width:100%;text-align:left;padding:6px 12px 6px 0;border-radius:14px;transition:background .35s var(--ease)}
+.row::before{content:"";align-self:center;height:0;width:3px;border-radius:2px;background:var(--brass);transition:height .45s var(--spring)}
+.row[aria-pressed="true"]{background:var(--fill)}
+.row[aria-pressed="true"]::before{height:32px}
+.row .n{font-size:16px;font-weight:600;letter-spacing:.01em}
+.row .d{display:none}
+.row svg{width:72px;height:40px;color:var(--dim)}
+.row[aria-pressed="true"] svg{color:var(--ink)}
+.row.lens{grid-template-columns:3px 1fr}
+.group{display:flex;flex-direction:column;gap:6px}
+</style>
+  <section class="view" id="v-films" role="tabpanel"><div class="scroll" id="filmsBody"></div></section>
+
+<style>
+.dkImg{height:320px;flex:none;background:#000;display:grid;place-items:center;position:relative}
+.dkImg canvas{max-width:100%;max-height:320px;display:block}
+.dkBar{display:flex;flex:none;padding:6px 12px;gap:2px}
+.dkBar button{flex:1;min-height:40px;border-radius:10px;font-size:13px;font-weight:500;color:var(--ink);transition:background .25s var(--ease),opacity .3s,transform .2s var(--ease)}
+.dkBar button:hover{background:var(--fill)}
+.dkBar button:active{transform:scale(.95)}
+.dkBar button:disabled{opacity:.3;cursor:default;background:none}
+.adj{display:grid;grid-template-columns:1fr auto 40px;align-items:center;column-gap:10px}
+.adj label{font-size:14px;font-weight:500}
+.adj .val{font-size:13px;color:var(--dim);text-align:right}
+.adj input{grid-column:1/3}
+.adj .rs{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--dim);background:var(--fill);font-size:15px;transition:transform .5s var(--spring)}
+.adj .rs:active{transform:rotate(-180deg)}
+#dkBody{gap:6px}
+.rec{display:flex;gap:8px}
+.rec input,.arTools input{flex:1;min-width:0;height:46px;background:var(--fill);border:0;padding:0 14px;border-radius:12px;font-size:14px;user-select:text;-webkit-user-select:text}
+.rec input::placeholder,.arTools input::placeholder{color:var(--dim)}
+.empty{padding:48px 4px;color:var(--dim);font-size:14px}
+</style>
+  <section class="view" id="v-darkroom" role="tabpanel">
+    <div class="dkImg"><canvas id="dkCanvas"></canvas><span class="tag" id="dkTag" style="left:12px;top:12px"></span></div>
+    <div class="dkBar">
+      <button id="dkPrev" aria-label="Vorherige Aufnahme">‹</button>
+      <button id="dkUndo">Undo</button><button id="dkRedo">Redo</button>
+      <button id="dkBefore" aria-label="Gedrückt halten: Original zeigen">Vorher</button>
+      <button id="dkReset">Reset</button>
+      <button id="dkNext" aria-label="Nächste Aufnahme">›</button>
+    </div>
+    <div class="scroll" id="dkBody"></div>
+  </section>
+
+<style>
+.arTools{display:flex;gap:8px;flex:none;padding:4px 20px 10px}
+.arTools button{min-width:52px;height:46px;border-radius:12px;background:var(--fill);font-size:13px;font-weight:500;padding:0 12px;color:var(--dim);transition:background .3s var(--ease),color .3s var(--ease)}
+.arTools button[aria-pressed="true"]{background:var(--ink);color:var(--body)}
+.roll h3{margin:0 0 2px;font-size:17px;font-weight:600;letter-spacing:-.01em}
+.sheetGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;background:#000;padding:10px 8px;margin:10px 0;border-radius:6px}
+.cell{position:relative;aspect-ratio:2/3;background:#1a1a19 center/cover;display:block;width:100%;transition:transform .4s var(--spring),opacity .3s}
+button.cell:hover{transform:scale(1.04)}button.cell:active{transform:scale(.97)}
+.cell span{position:absolute;left:4px;bottom:3px;font-size:10px;font-weight:600;color:var(--brass)}
+.cell.fav::after{content:"";position:absolute;inset:4px;border:1.5px solid var(--red);border-radius:50%}
+.detail{position:absolute;inset:0;padding-top:104px;background:var(--body);z-index:5;display:flex;flex-direction:column;opacity:0;visibility:hidden;transform:scale(.97);
+  transition:opacity .3s var(--ease),transform .5s var(--ease),visibility 0s .3s}
+.detail.on{opacity:1;visibility:visible;transform:none;transition:opacity .4s var(--ease),transform .6s var(--ease),visibility 0s}
+.dtImg{height:380px;flex:none;background:#000;overflow:auto;display:grid;place-items:center}
+.dtImg img{max-width:100%;max-height:380px;display:block}
+.dtImg.full{display:block}.dtImg.full img{max-width:none;max-height:none}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:20px;font-size:12.5px}
+.meta dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:5px 8px}
+.meta dt{color:var(--dim)}.meta dd{margin:0;text-align:right;font-weight:500}
+</style>
+  <section class="view" id="v-archive" role="tabpanel">
+    <div class="arTools">
+      <input id="arQ" type="search" placeholder="Film, Rolle, Brennweite" aria-label="Archiv durchsuchen">
+      <button id="arFav" aria-pressed="false" aria-label="Nur Favoriten">Favoriten</button>
+      <button id="arSort" aria-label="Sortierung umkehren">Neu</button>
+    </div>
+    <div class="scroll" id="arBody"></div>
+    <div class="detail" id="detail">
+      <div class="dtImg" id="dtImg"><img id="dtPic" alt="Entwickelte Aufnahme"></div>
+      <div class="dkBar">
+        <button id="dtClose">‹ Zurück</button><button id="dtFav">Favorit</button><button id="dtFull">100 %</button>
+        <button id="dtDark">Entwickeln</button><button id="dtSave">JPEG</button>
+      </div>
+      <div class="scroll" id="dtMeta"></div>
+    </div>
+  </section>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="home"></div>
+</div>
+</div>
+
+<style>
+.notes{max-width:400px;flex:1 1 320px;display:flex;flex-direction:column;gap:28px;padding-top:16px}
+.notes h1{margin:0;font-size:28px;line-height:1.1;font-weight:600;letter-spacing:-.03em}
+.notes h2{margin:0 0 10px;font-size:13px;font-weight:500;color:var(--silver)}
+.notes p{margin:0;color:var(--silver);max-width:60ch}
+.notes ul{margin:0;padding-left:18px;color:var(--silver);display:flex;flex-direction:column;gap:6px}
+.notes b{color:var(--ivory);font-weight:600}
+.src{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.src button,.src label{min-height:46px;border-radius:12px;background:rgba(239,236,227,.07);font-size:14px;font-weight:500;display:grid;place-items:center;cursor:pointer;text-align:center;padding:0 8px;transition:background .3s var(--ease),color .3s var(--ease)}
+.src button[aria-pressed="true"]{background:var(--ivory);color:var(--carbon)}
+.src input{position:absolute;opacity:0;width:1px;height:1px}
+#srcMsg{min-height:1.5em;font-size:13px;margin-top:10px}
+</style>
+<aside class="notes">
+  <h1>Lichtwerk</h1>
+  <p>Bedienbarer Entwurf der Kamera-App in Originalgröße eines iPhone 16. Die Filmsimulation rechnet live in WebGL, mit derselben Verarbeitungskette für Sucher und Export.</p>
+  <section>
+    <h2>Motiv vor der Kamera</h2>
+    <div class="src" id="srcBtns">
+      <button data-src="night" aria-pressed="true">Nachtstraße</button>
+      <button data-src="back" aria-pressed="false">Gegenlicht</button>
+      <button data-src="chart" aria-pressed="false">Testtafel</button>
+      <button data-src="camera" aria-pressed="false">Echte Kamera</button>
+      <label for="file">Eigenes Bild laden<input type="file" id="file" accept="image/*"></label>
+      <button id="showCover" aria-pressed="false">Startseite zeigen</button>
+    </div>
+    <p id="srcMsg">Die drei Testmotive sind generiert, keine Fotos.</p>
+  </section>
+  <section>
+    <h2>So bedienst du den Entwurf</h2>
+    <ul>
+      <li><b>Technik einblenden:</b> im Kameramodus den unteren Bereich nach oben wischen oder den Griff antippen. Nach unten wischen schließt.</li>
+      <li><b>Vollbild:</b> die Taste rechts neben dem Auslöser. Der Leuchtrahmen zeigt weiter den echten Bildausschnitt.</li>
+      <li><b>Sucher antippen:</b> blendet alle Anzeigen aus.</li>
+      <li><b>Films:</b> zwölf Profile, sechs Objektive, Farbfilter, Rollen in Digital, Analog und Purist.</li>
+      <li><b>Darkroom und Archive:</b> nichtdestruktive Entwicklung, Rezepte, Kontaktbögen, JPEG-Export.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>Im Browser nur angenommen</h2>
+    <ul>
+      <li>Lichtwert des Motivs, ISO-Bereich 32 bis 6400 und Zeiten bis 1/8000. Die App fragt diese Grenzen am Gerät ab.</li>
+      <li>Megapixel-Angaben rechnen mit 48 MP, 26 mm Hauptkamera und 3:2-Ausschnitt.</li>
+      <li>Kein RAW, kein Fokusantrieb, keine Haptik, kein Camera Control, nur Hochformat.</li>
+      <li>Aufnahmen bleiben nur bis zum Neuladen der Seite erhalten.</li>
+    </ul>
+  </section>
+</aside>
+</main>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- Profile (in der App: versionierte JSON-Ressourcen) ---------- */
+const I3=[1,0,0,0,1,0,0,0,1];
+const bw=(id,name,iso,k,toe,sh,bp,wp,monoW,amp,size,dens,halInt,halRad,desc,x={})=>({id,name,type:'bw',iso,off:0,k:[k,k,k],chOff:[0,0,0],toe,sh,bp,wp,mat:I3,sat:1,monoW,shT:[0,0,0],hiT:[0,0,0],grain:{amp,size,dens,corr:1},hal:{rad:halRad,int:halInt,col:[1,1,1]},push:.1,desc,...x});
+const FILMS=[
+ bw('mono25','MONO 25',25,1.30,.45,.80,0,1,[.22,.58,.20],.012,.55,.8,.12,.010,'Feinstes Korn, steile Kurve, tiefe Schwärzen'),
+ bw('mono100','MONO 100',100,1.18,.35,.75,0,1,[.30,.50,.20],.028,.8,.8,.18,.012,'Klar und neutral, lange Grauskala'),
+ bw('mono400','MONO 400',400,1.12,.40,.70,.01,1,[.34,.44,.22],.055,1.2,.7,.30,.016,'Reportageklassiker, kerniges Korn'),
+ bw('silver400','SILVER 400',400,.95,.15,.60,.03,.97,[.28,.52,.20],.05,1.35,.5,.25,.018,'Weich, offene Schatten, warmes Papierweiß',{hiT:[.010,.004,-.008]}),
+ bw('noir1600','NOIR 1600',1600,1.38,.70,.72,0,1,[.46,.40,.14],.10,1.8,.6,.45,.022,'Hart, rotempfindlich, Schatten laufen zu',{off:-.3}),
+ bw('berlin3200','BERLIN 3200',3200,.98,.10,.55,.055,.95,[.38,.42,.20],.14,2.3,.3,.70,.030,'Grobes Korn, flach, angehobenes Schwarz',{shT:[-.004,0,.008]}),
+ {id:'chrome64',name:'CHROME 64',type:'color',iso:64,off:0,k:[1.32,1.28,1.25],chOff:[.01,0,-.01],toe:.5,sh:.82,bp:0,wp:1,mat:[1.12,-.08,-.04,-.05,1.08,-.03,-.02,-.10,1.12],sat:1.28,monoW:[.3,.5,.2],shT:[-.01,0,.015],hiT:[.01,.004,-.004],grain:{amp:.018,size:.6,dens:.8,corr:.5},hal:{rad:.012,int:.12,col:[1,.4,.2]},push:.12,desc:'Diafilm: satte Rottöne, kühle Schatten'},
+ {id:'color160',name:'COLOR 160',type:'color',iso:160,off:.15,k:[.92,.92,.90],chOff:[.01,0,-.005],toe:.1,sh:.58,bp:.03,wp:1,mat:[1.04,-.02,-.02,-.02,1.02,0,0,-.03,1.03],sat:.88,monoW:[.3,.5,.2],shT:[.004,.006,0],hiT:[.012,.004,-.010],grain:{amp:.03,size:.9,dens:.6,corr:.6},hal:{rad:.016,int:.25,col:[1,.45,.2]},push:.08,desc:'Porträtnegativ: weich, pastellig, hautfreundlich'},
+ {id:'color400',name:'COLOR 400',type:'color',iso:400,off:0,k:[1.05,1.02,.98],chOff:[0,.008,-.01],toe:.25,sh:.65,bp:.02,wp:1,mat:[1.08,-.06,-.02,-.04,1.06,-.02,-.01,-.08,1.09],sat:1.05,monoW:[.3,.5,.2],shT:[-.006,.010,.004],hiT:[.014,.006,-.012],grain:{amp:.055,size:1.25,dens:.6,corr:.55},hal:{rad:.018,int:.4,col:[1,.4,.15]},push:.1,desc:'Allround-Negativ: grünliche Schatten, warme Lichter'},
+ {id:'gold200',name:'GOLD 200',type:'color',iso:200,off:0,k:[1.10,1.06,1.00],chOff:[.03,.01,-.05],toe:.3,sh:.68,bp:.01,wp:1,mat:[1.10,-.06,-.04,-.03,1.05,-.02,-.02,-.12,1.14],sat:1.15,monoW:[.3,.5,.2],shT:[.006,.004,-.006],hiT:[.020,.010,-.020],grain:{amp:.042,size:1.0,dens:.6,corr:.55},hal:{rad:.018,int:.35,col:[1,.45,.15]},push:.1,desc:'Warm und golden, kräftiges Gelb und Rot'},
+ {id:'chrome100',name:'CHROME 100',type:'color',iso:100,off:0,k:[1.25,1.25,1.28],chOff:[-.012,0,.02],toe:.45,sh:.8,bp:0,wp:1,mat:[1.06,-.04,-.02,-.06,1.10,-.04,-.02,-.06,1.08],sat:1.2,monoW:[.3,.5,.2],shT:[-.012,0,.016],hiT:[0,0,0],grain:{amp:.022,size:.7,dens:.8,corr:.5},hal:{rad:.012,int:.12,col:[1,.4,.2]},push:.12,desc:'Diafilm: kühl, neutral, klares Blau und Grün'},
+ {id:'cinema800',name:'CINEMA 800',type:'color',iso:800,off:0,k:[1.00,.98,.96],chOff:[-.035,.005,.05],toe:.2,sh:.6,bp:.025,wp:1,mat:[1.05,-.04,-.01,-.04,1.04,0,-.02,-.04,1.06],sat:1.0,monoW:[.3,.5,.2],shT:[-.012,.008,.014],hiT:[.016,.004,-.012],grain:{amp:.075,size:1.5,dens:.5,corr:.5},hal:{rad:.035,int:1.0,col:[1,.22,.08]},push:.1,desc:'Kunstlicht-Kinofilm: Blaugrün, rote Lichthöfe'}
+];
+const FILM=Object.fromEntries(FILMS.map(f=>[f.id,f]));
+const LENSES=[
+ {id:'classic50',name:'CLASSIC 50',focal:50,contrast:.95,micro:.15,vig:.35,bloom:.25,dist:.004,ca:.0008,edge:.35,tint:[1.01,1,.985],desc:'Ausgewogen, sanfter Randabfall'},
+ {id:'luminous50',name:'LUMINOUS 50',focal:50,contrast:.88,micro:.05,vig:.55,bloom:.6,dist:.006,ca:.0012,edge:.6,tint:[1.015,1,.975],desc:'Lichtstark, Überstrahlung, weiche Ränder'},
+ {id:'reportage35',name:'REPORTAGE 35',focal:35,contrast:1.05,micro:.3,vig:.45,bloom:.1,dist:-.012,ca:.0006,edge:.25,tint:[1,1,1],desc:'Knackig, leichte Tonnenverzeichnung'},
+ {id:'elmar50',name:'ELMAR 50',focal:50,contrast:.85,micro:.2,vig:.5,bloom:.35,dist:.002,ca:.001,edge:.5,tint:[.99,1,1.012],desc:'Unvergütet: geringer Kontrast, kühler Ton'},
+ {id:'portrait90',name:'PORTRAIT 90',focal:90,contrast:.95,micro:.1,vig:.2,bloom:.3,dist:.003,ca:.0004,edge:.15,tint:[1.008,1,.99],desc:'Mild, kaum Vignette'},
+ {id:'neutral',name:'NEUTRAL',focal:0,contrast:1,micro:0,vig:0,bloom:0,dist:0,ca:0,edge:0,tint:[1,1,1],desc:'Keine optische Simulation'}
+];
+const LENS=Object.fromEntries(LENSES.map(l=>[l.id,l]));
+const FILTERS={NEUTRAL:[1,1,1],YELLOW:[1.1,1.05,.55],ORANGE:[1.3,.9,.35],RED:[1.7,.45,.15],GREEN:[.6,1.4,.5],BLUE:[.4,.7,1.8]};
+const DEF_ADJ={exp:0,push:0,grade:0,black:0,shadows:0,highlights:0,micro:0,grain:1,hal:1,vig:0,temp:0,sat:1,filter:'NEUTRAL'};
+const ADJ=[['exp','Exposure',-2,2,.05],['push','Push / Pull',-2,2,.5],['grade','Contrast grade',-2,2,.1],['black','Black point',-1,1,.05],['shadows','Shadows',-1,1,.05],['highlights','Highlights',-1,1,.05],['micro','Microcontrast',-.3,.8,.05],['grain','Film grain',0,2,.05],['hal','Halation',0,2,.05],['vig','Vignetting',-.5,1,.05],['temp','Color temperature',-1,1,.05],['sat','Color intensity',0,1.6,.05]];
+const FOCALS=[28,35,50,75,90], BASE_F=26, SENSOR_MP=48, FNUM=1.6;
+const SHUTTERS=[1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000,1/2000,1/4000,1/8000];
+const ISOS=[32,50,100,200,400,800,1600,3200,6400];
+const COMPS=Array.from({length:19},(_,i)=>(i-9)/3);
+
+/* Tonwertkurve: dieselbe Formel wie im Shader, für die Kurvenbilder */
+function tone(le,k,toe,sh,bp,wp){
+  const y0=.459*Math.exp(1.0466*k*le); let y=y0*(1-toe*Math.exp(-y0*y0/.045));
+  const S=v=>v<sh?v:sh+(1-sh)*Math.tanh((v-sh)/(1-sh));
+  return bp+(wp-bp)*S(y)/S(1.12);
+}
+
+/* ---------- Renderer ---------- */
+const VS=`#version 300 es
+in vec2 p; out vec2 vUV; void main(){ vUV=vec2(p.x*.5+.5,.5-p.y*.5); gl_Position=vec4(p,0.,1.); }`;
+const COMMON=`#version 300 es
+precision highp float; precision highp int;
+in vec2 vUV; out vec4 o;
+uniform sampler2D uSrc;
+uniform vec4 uSrcRect,uFrame;
+uniform vec3 uWB,uLensTint;
+uniform float uExp,uDist,uCA,uEdge,uAsp;
+vec2 toSrc(vec2 f){ return uSrcRect.xy+(f*uFrame.zw+uFrame.xy)*uSrcRect.zw; }
+vec3 lensSample(vec2 uv,out float r2){
+  vec2 c=(uv-uFrame.xy)/uFrame.zw-.5;
+  vec2 q=vec2(c.x,c.y*uAsp)/(.5*sqrt(1.+uAsp*uAsp)); r2=dot(q,q);
+  float l=uEdge*r2*2.5, k=1.+uDist*r2; vec3 s;
+  s.r=textureLod(uSrc,toSrc(c*(k+uCA*r2)+.5),l).r;
+  s.g=textureLod(uSrc,toSrc(c*k+.5),l).g;
+  s.b=textureLod(uSrc,toSrc(c*(k-uCA*r2)+.5),l).b;
+  return pow(s,vec3(2.2));
+}`;
+const FS_HI=COMMON+`
+void main(){ float r2; vec3 l=lensSample(vUV,r2)*uExp*uWB*uLensTint;
+  float y=dot(l,vec3(.2126,.7152,.0722));
+  o=vec4(sqrt(clamp(l*smoothstep(.5,1.3,y)/4.,0.,1.)),1.); }`;
+const FS_MAIN=COMMON+`
+uniform sampler2D uHi; uniform vec2 uHiPx; uniform vec4 uSensor;
+uniform vec3 uK,uOff,uMonoW,uShT,uHiT,uHalCol; uniform mat3 uMat;
+uniform float uMono,uToe,uSh,uBP,uWP,uSat,uGrain,uGrainN,uGrainCorr,uGrainDens,uSeed,uHalInt,uHalRad,uBloom,uVig,uMicro,uMicroLod,uShadows,uHighlights,uDim,uPeak,uZebra,uBypass,uFramePx,uOutAsp;
+vec3 hiTap(vec2 uv,float lod){ vec3 s=textureLod(uHi,vec2(uv.x,1.-uv.y),lod).rgb; return s*s*4.; }
+vec3 glow(vec2 uv,float rad){
+  vec2 r=vec2(rad*uFrame.z,rad*uFrame.z*uOutAsp);
+  float lod=max(0.,log2(max(rad*uFrame.z*uHiPx.x,1.)*.7));
+  vec3 a=hiTap(uv,lod)*.2;
+  for(int i=0;i<8;i++){ float t=float(i)*.7854+.39; a+=hiTap(uv+vec2(cos(t),sin(t))*r,lod)*.1; }
+  return a;
+}
+float shoulder(float v){ return v<uSh?v:uSh+(1.-uSh)*tanh((v-uSh)/(1.-uSh)); }
+vec3 curve(vec3 v){
+  vec3 le=log(max(v,1e-5)/.18)*.4343+uOff;
+  le+=uShadows*.35*(1.-smoothstep(-1.6,0.,le))+uHighlights*.35*smoothstep(0.,1.2,le);
+  vec3 y=.459*exp(1.0466*uK*le);
+  y*=1.-uToe*exp(-y*y/.045);
+  y=vec3(shoulder(y.r),shoulder(y.g),shoulder(y.b))/shoulder(1.12);
+  return mix(vec3(uBP),vec3(uWP),y);
+}
+uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
+float rnd(ivec2 p,uint s){ return float(pcg(uint(p.x)+pcg(uint(p.y)+pcg(s))))*(1./4294967295.); }
+float vn(vec2 x,uint s){ vec2 i=floor(x),f=fract(x); f=f*f*(3.-2.*f); ivec2 p=ivec2(i);
+  return mix(mix(rnd(p,s),rnd(p+ivec2(1,0),s),f.x),mix(rnd(p+ivec2(0,1),s),rnd(p+ivec2(1,1),s),f.x),f.y)*2.-1.; }
+float grain1(vec2 g,uint s){ mat2 R=mat2(.8,-.6,.6,.8);
+  return vn(g+31.,s)*.62+vn(R*g*2.13+57.,s+11u)*.38+vn(R*R*g*.43+83.,s+23u)*.3; }
+void main(){
+  float r2; vec3 lin=lensSample(vUV,r2);
+  vec2 f=(vUV-uFrame.xy)/uFrame.zw;
+  vec3 blur=pow(textureLod(uSrc,toSrc(f),uMicroLod).rgb,vec3(2.2));
+  lin=max(lin+(lin-blur)*uMicro,0.);
+  float edge=fwidth(dot(lin,vec3(.333)))/(dot(lin,vec3(.333))+.05);
+  lin*=uExp*uWB*uLensTint;
+  vec3 y;
+  if(uBypass>.5){ y=pow(clamp(lin,0.,1.),vec3(1./2.2)); }
+  else{
+    lin*=max(1.-uVig*r2*.8,.05);
+    lin+=glow(vUV,.012)*uBloom;
+    lin+=uHalCol*dot(glow(vUV,uHalRad),vec3(.6,.3,.1))*uHalInt;
+    vec3 c=max(uMat*lin,0.);
+    if(uMono>.5) c=vec3(dot(lin,uMonoW));
+    y=curve(c);
+    float L=dot(y,vec3(.2126,.7152,.0722));
+    if(uMono<.5) y=mix(vec3(L),y,uSat);
+    y+=uShT*(1.-smoothstep(0.,.5,L))+uHiT*smoothstep(.5,1.,L);
+    float N=min(uGrainN,uFramePx); vec2 g=f*vec2(N,N*uAsp); uint s=uint(uSeed);
+    float gm=grain1(g,s); vec3 gr=vec3(gm);
+    if(uGrainCorr<.99) gr=mix(vec3(grain1(g,s+101u),grain1(g,s+202u),grain1(g,s+303u)),gr,uGrainCorr);
+    float w=mix(1.,4.*L*(1.-L),uGrainDens);
+    y+=gr*uGrain*clamp(uFramePx/uGrainN,.35,1.)*(.25+.75*w);
+  }
+  float L2=dot(y,vec3(.2126,.7152,.0722));
+  if(uPeak>.5&&edge>.3) y=vec3(.68,.58,.39);
+  if(uZebra>.5&&L2>.96&&mod(gl_FragCoord.x+gl_FragCoord.y,10.)<5.) y=vec3(.08);
+  vec2 in2=step(vec2(0.),f)*step(f,vec2(1.));
+  y*=mix(1.-uDim,1.,in2.x*in2.y);
+  vec2 sv=(toSrc(f)-uSensor.xy)/uSensor.zw; vec2 in3=step(vec2(0.),sv)*step(sv,vec2(1.)); y*=in3.x*in3.y;
+  o=vec4(clamp(y,0.,1.),1.);
+}`;
+function Renderer(canvas){
+  const gl=canvas.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false,alpha:false});
+  if(!gl) return null;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;};
+  const prog=fs=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(p,0,'p');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return {p,loc:{}};};
+  const pHi=prog(FS_HI), pMain=prog(FS_MAIN);
+  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const tex=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;};
+  const srcTex=tex(), hiTex=tex(), fbo=gl.createFramebuffer();
+  let hw=0,hh=0,last=null;
+  const setU=(P,U)=>{for(const k in U){ if(!(k in P.loc)) P.loc[k]=gl.getUniformLocation(P.p,k); const l=P.loc[k]; if(l===null) continue; const v=U[k];
+    if(typeof v==='number') gl.uniform1f(l,v); else if(v.length===2) gl.uniform2fv(l,v); else if(v.length===3) gl.uniform3fv(l,v); else if(v.length===4) gl.uniform4fv(l,v); else gl.uniformMatrix3fv(l,true,v);}};
+  return {canvas,gl,
+    setSource(el,force){ if(el===last&&!force) return; last=el; gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,srcTex);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,el);gl.generateMipmap(gl.TEXTURE_2D); },
+    render(U,w,h){
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+      const nw=Math.max(32,w>>2), nh=Math.max(32,h>>2);
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hiTex);
+      if(nw!==hw||nh!==hh){hw=nw;hh=nh;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,hw,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,hiTex,0);}
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,srcTex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,hw,hh);gl.useProgram(pHi.p);setU(pHi,U);
+      gl.uniform1i(gl.getUniformLocation(pHi.p,'uSrc'),0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hiTex);gl.generateMipmap(gl.TEXTURE_2D);
+      gl.viewport(0,0,w,h);gl.useProgram(pMain.p);setU(pMain,U);setU(pMain,{uHiPx:[hw,hh]});
+      gl.uniform1i(gl.getUniformLocation(pMain.p,'uSrc'),0);gl.uniform1i(gl.getUniformLocation(pMain.p,'uHi'),1);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }};
+}
+/* Profil + Entwicklungsparameter -> Shader-Uniforms. Sucher und Export benutzen dieselbe Funktion. */
+function buildU(film,lens,adj,cap){
+  const stops=cap.dev+adj.exp+film.off+adj.push;
+  const km=lens.contrast*(1+.12*adj.grade)*(1+film.push*adj.push);
+  const fl=FILTERS[adj.filter]||FILTERS.NEUTRAL; let mw=film.monoW.map((v,i)=>v*fl[i]); const sum=mw[0]+mw[1]+mw[2]; mw=mw.map(v=>v/sum);
+  return {uExp:Math.pow(2,stops),uWB:[1+.22*adj.temp,1,1-.22*adj.temp],uLensTint:lens.tint,uDist:lens.dist,uCA:lens.ca,uEdge:lens.edge,
+    uK:film.k.map(v=>v*km),uOff:film.chOff,uToe:film.toe,uSh:film.sh,uBP:film.bp-adj.black*.08,uWP:film.wp,uMat:film.mat,
+    uMono:film.type==='bw'?1:0,uMonoW:mw,uSat:film.sat*adj.sat,uShT:film.shT,uHiT:film.hiT,
+    uGrain:film.grain.amp*adj.grain*(1+.25*Math.max(adj.push,0)),uGrainN:1500/film.grain.size,uGrainCorr:film.grain.corr,uGrainDens:film.grain.dens,uSeed:cap.seed,
+    uHalInt:film.hal.int*adj.hal,uHalRad:film.hal.rad,uHalCol:film.hal.col,uBloom:lens.bloom*.5,uVig:Math.max(0,lens.vig+adj.vig),
+    uMicro:lens.micro+adj.micro,uShadows:adj.shadows,uHighlights:adj.highlights};
+}
+
+/* ---------- Testmotive (generiert) ---------- */
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function scene(kind){
+  const c=document.createElement('canvas');c.width=1200;c.height=1600;const x=c.getContext('2d');const R=rng(kind.length*977);
+  if(kind==='night'){
+    let g=x.createLinearGradient(0,0,0,1600);g.addColorStop(0,'#04060c');g.addColorStop(.6,'#0d1424');g.addColorStop(.62,'#060606');g.addColorStop(1,'#030303');x.fillStyle=g;x.fillRect(0,0,1200,1600);
+    for(let b=0;b<9;b++){const bx=b*140-30+R()*30,bh=420+R()*520,bw=120+R()*60;x.fillStyle=`rgb(${10+R()*10|0},${12+R()*10|0},${18+R()*12|0})`;x.fillRect(bx,990-bh,bw,bh);
+      for(let wy=990-bh+24;wy<960;wy+=38)for(let wx=bx+12;wx<bx+bw-22;wx+=30){const r=R();if(r<.22){x.fillStyle=r<.15?'#ffd9a0':'#cfe4ff';x.globalAlpha=.5+R()*.5;x.fillRect(wx,wy,16,22);x.globalAlpha=1;}}}
+    x.fillStyle='#ff2a3c';x.fillRect(150,700,150,34);x.fillStyle='#fff';x.fillRect(160,712,130,8);
+    x.fillStyle='#22e6d8';x.fillRect(860,760,34,150);
+    x.fillStyle='#0b0b0b';x.beginPath();x.moveTo(0,990);x.lineTo(1200,990);x.lineTo(1200,1600);x.lineTo(0,1600);x.fill();
+    const lamps=[[230,520,26],[420,640,19],[540,715,14],[620,760,10],[980,560,24],[800,690,15]];
+    for(const [lx,ly,r] of lamps){x.fillStyle='#161616';x.fillRect(lx-3,ly,6,990-ly);const gg=x.createRadialGradient(lx,ly,0,lx,ly,r*2.2);gg.addColorStop(0,'#fff');gg.addColorStop(.45,'#fff3d6');gg.addColorStop(1,'rgba(255,220,160,0)');x.fillStyle=gg;x.beginPath();x.arc(lx,ly,r*2.2,0,7);x.fill();
+      x.globalAlpha=.16;x.fillStyle='#ffe2b0';x.fillRect(lx-r*.7,1000,r*1.4,420+r*6);x.globalAlpha=1;}
+    for(const [cx,cy,col] of [[520,1040,'#fff'],[600,1040,'#fff'],[880,1120,'#ff3020'],[1000,1120,'#ff3020']]){x.fillStyle=col;x.beginPath();x.arc(cx,cy,11,0,7);x.fill();x.globalAlpha=.2;x.fillRect(cx-8,cy+20,16,260);x.globalAlpha=1;}
+    x.globalAlpha=.18;x.fillStyle='#ff2a3c';x.fillRect(150,1010,150,300);x.fillStyle='#22e6d8';x.fillRect(860,1010,34,340);x.globalAlpha=1;
+    x.strokeStyle='rgba(255,255,255,.05)';for(let i=0;i<70;i++){const yy=1000+R()*600;x.beginPath();x.moveTo(R()*1200,yy);x.lineTo(R()*1200,yy+2);x.stroke();}
+  }else if(kind==='back'){
+    let g=x.createLinearGradient(0,0,0,1100);g.addColorStop(0,'#6fa3d8');g.addColorStop(.7,'#f6e7bf');g.addColorStop(1,'#fff6df');x.fillStyle=g;x.fillRect(0,0,1200,1600);
+    let s=x.createRadialGradient(760,760,0,760,760,520);s.addColorStop(0,'#fff');s.addColorStop(.08,'#fff');s.addColorStop(.3,'rgba(255,244,210,.7)');s.addColorStop(1,'rgba(255,240,200,0)');x.fillStyle=s;x.fillRect(0,0,1200,1600);
+    x.fillStyle='#fff';for(let i=0;i<5;i++){x.globalAlpha=.75;x.beginPath();x.ellipse(200+i*70,330+Math.sin(i)*14,90,34,0,0,7);x.fill();}x.globalAlpha=1;
+    const hill=(y,col,a)=>{x.fillStyle=col;x.beginPath();x.moveTo(0,1600);for(let i=0;i<=1200;i+=20)x.lineTo(i,y+Math.sin(i*a)*46+Math.sin(i*a*2.7)*18);x.lineTo(1200,1600);x.fill();};
+    hill(960,'#5d7a6b',.004);hill(1060,'#2f4a37',.006);hill(1190,'#16241a',.005);
+    x.fillStyle='#0d130e';x.fillRect(300,640,34,620);for(let i=0;i<60;i++){x.beginPath();x.arc(317+(R()-.5)*330,520+(R()-.5)*300,40+R()*50,0,7);x.fill();}
+    x.fillRect(820,1010,170,170);x.beginPath();x.moveTo(800,1014);x.lineTo(905,930);x.lineTo(1010,1014);x.fill();x.fillStyle='#ffd28a';x.fillRect(860,1070,30,40);
+    x.fillStyle='#0b0f0b';for(let i=0;i<14;i++)x.fillRect(i*90+20,1230,12,130);x.fillRect(0,1262,1200,8);x.fillRect(0,1312,1200,8);
+    x.strokeStyle='#22351f';x.lineWidth=2;for(let i=0;i<500;i++){const gx=R()*1200,gy=1360+R()*240;x.beginPath();x.moveTo(gx,gy);x.lineTo(gx+(R()-.5)*14,gy-18-R()*30);x.stroke();}
+  }else{
+    x.fillStyle='#767676';x.fillRect(0,0,1200,1600);
+    for(let i=0;i<11;i++){const v=Math.round(i*25.5);x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(60+i*98.2,60,98.2,150);}
+    const cc=['#735244','#c29682','#627a9d','#576c43','#8580b1','#67bdaa','#d67e2c','#505ba6','#c15a63','#5e3c6c','#9dbc40','#e0a32e','#383d96','#469449','#af363c','#e7c71f','#bb5695','#0885a1','#f3f3f2','#c8c8c8','#a0a0a0','#7a7a79','#555555','#343434'];
+    cc.forEach((col,i)=>{x.fillStyle=col;x.fillRect(60+(i%6)*182,250+(i/6|0)*172,166,156);});
+    ['#f6d7c3','#e8b998','#d09a73','#b07850','#7f5235','#4c2f1f'].forEach((col,i)=>{x.fillStyle=col;x.fillRect(60+i*182,960,166,120);});
+    for(let b=0;b<5;b++){const pch=[2,3,4,6,10][b];for(let i=0;i<200;i+=pch*2){x.fillStyle='#111';x.fillRect(60+b*220+i,1120,pch,150);x.fillStyle='#eee';x.fillRect(60+b*220+i+pch,1120,pch,150);}}
+    x.save();x.translate(250,1430);for(let i=0;i<36;i++){x.fillStyle=i%2?'#111':'#eee';x.beginPath();x.moveTo(0,0);x.arc(0,0,130,i*Math.PI/18,(i+1)*Math.PI/18);x.fill();}x.restore();
+    for(let i=0;i<8;i++){const v=i*4;x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(440+i*44,1310,44,110);const h=227+i*4;x.fillStyle=`rgb(${h},${h},${h})`;x.fillRect(440+i*44,1440,44,110);}
+    x.fillStyle='#000';x.fillRect(820,1310,320,240);x.fillStyle='#fff';for(let i=0;i<7;i++){x.beginPath();x.arc(860+i*42,1430,2+i*1.6,0,7);x.fill();}
+  }
+  return c;
+}
+const SCENES={night:{name:'NACHTSTRASSE',ev:4},back:{name:'GEGENLICHT',ev:14},chart:{name:'TESTTAFEL',ev:10}};
+
+/* ---------- Zustand ---------- */
+const S={tab:'camera',film:'mono400',lens:'classic50',filter:'NEUTRAL',focal:50,mode:'A',t:1/125,iso:400,comp:0,dev:0,dialParam:'S',
+  src:null,ui:{grid:false,peak:false,zebra:false,histo:false,loupe:false,dim:.45,bare:false},
+  rolls:[],rollId:null,rollMode:'digital',rollLen:36,recipes:[],arFav:false,arNewest:true,arQ:''};
+let uid=1, dirty=true, DL=null, frameN=0;
+const vfR=Renderer($('vfCanvas')), dkR=Renderer($('dkCanvas')), wkR=Renderer(document.createElement('canvas'));
+const D={shot:null,hist:[],pos:0,before:false};
+let detailShot=null;
+
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),3200);}
+const activeRoll=()=>S.rolls.find(r=>r.id===S.rollId)||null;
+function digitalRoll(){let r=S.rolls.find(r=>r.mode==='digital'&&!r.demo);if(!r){r={id:uid++,no:S.rolls.length+1,mode:'digital',filmId:null,lensId:null,len:Infinity,shots:[],developed:true,date:new Date()};S.rolls.push(r);}return r;}
+const locked=()=>{const r=activeRoll();return r&&!r.developed?r:null;};
+
+/* ---------- Geometrie: Sensor -> Sucher -> Aufnahme ---------- */
+function sensorUV(){const a=S.src.w/S.src.h;let sw=1,sh=1;if(a>.75)sw=.75/a;else sh=a/.75;return{x:(1-sw)/2,y:(1-sh)/2,w:sw,h:sh};}
+function frameSrcPx(focal){const s=sensorUV(),c=BASE_F/focal;const w=s.w*S.src.w*c*8/9,h=s.h*S.src.h*c;return{x:(S.src.w-w)/2,y:(S.src.h-h)/2,w,h};}
+function viewU(){
+  const cv=$('vfCanvas'),va=cv.width/cv.height,s=sensorUV(),c=BASE_F/S.focal,fwS=c*8/9,fhS=c;
+  /* Ausschnitt des Sensors, den der Sucher zeigt: Rahmen mit Rand, nie kleiner als der Rahmen selbst. Im Vollbild gilt dieselbe Rechnung mit anderem Seitenverhältnis. */
+  const rw=S.ui.loupe?c*.3:Math.max(fwS,Math.min(Math.max(fwS/.88,fhS*va/.75/.84),va/.75)),rh=rw*.75/va,fw=fwS/rw,fh=fhS/rh;
+  return {uSrcRect:[s.x+s.w*(.5-rw/2),s.y+s.h*(.5-rh/2),s.w*rw,s.h*rh],uSensor:[s.x,s.y,s.w,s.h],uFrame:[(1-fw)/2,(1-fh)/2,fw,fh],uAsp:1.5,uFramePx:fw*cv.width,uOutAsp:va,
+    uMicroLod:Math.log2(Math.max(1,.008*frameSrcPx(S.focal).w)),uDim:S.ui.loupe?0:S.ui.dim,uPeak:S.ui.peak?1:0,uZebra:S.ui.zebra?1:0,uBypass:0,_fw:fw,_fh:fh};
+}
+const mp=f=>SENSOR_MP*Math.pow(BASE_F/f,2)*8/9;
+
+/* ---------- Belichtung ---------- */
+const fmtT=t=>t>=1?t.toFixed(t%1?1:0)+' s':'1/'+(v=>SHUTTERS.some(s=>Math.abs(1/s-v)<v*.01)||v<100?Math.round(v):Math.round(v/10)*10)(1/t);
+const fmtEV=v=>(Math.abs(v)<.05?'±0.0':(v>0?'+':'−')+Math.abs(v).toFixed(1));
+function nearest(list,v){let b=list[0];for(const x of list)if(Math.abs(Math.log2(x/v))<Math.abs(Math.log2(b/v)))b=x;return b;}
+function expose(){
+  const P=FNUM*FNUM/Math.pow(2,S.src.ev)*100, want=P*Math.pow(2,S.comp);
+  if(S.mode==='A'){let iso=ISOS[1];for(const i of ISOS.slice(1)){iso=i;if(want/i<=1/60)break;}S.iso=iso;S.t=clamp(want/iso,1/8000,1);}
+  else if(S.mode==='S'){S.iso=nearest(ISOS,want/S.t);}
+  else if(S.mode==='C'){S.iso=clamp(FILM[S.film].iso,32,6400);}
+  S.dev=Math.log2(S.t*S.iso/P);
+}
+
+/* ---------- Kamera-Ansicht ---------- */
+function drawFrame(v,W,H){
+  const w=v._fw*W,h=v._fh*H,x=(W-w)/2,y=(H-h)/2,l=w*.2;let d='';
+  if(!S.ui.loupe){
+    for(const [cx,cy,sx,sy] of [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]]) d+=`M${cx+sx*l},${cy}H${cx}V${cy+sy*l}`;
+    d+=`M${x+w/2-10},${y}h20M${x+w/2-10},${y+h}h20M${x},${y+h/2-10}v20M${x+w},${y+h/2-10}v20`;
+  }
+  let g='';
+  if(S.ui.grid&&!S.ui.loupe) g=`<path d="M${x+w/3},${y}v${h}M${x+2*w/3},${y}v${h}M${x},${y+h/3}h${w}M${x},${y+2*h/3}h${w}" stroke="#EFECE3" stroke-opacity=".35" stroke-width=".5" fill="none"/>`;
+  const svg=$('vfSvg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg.innerHTML=`<path d="${d}" stroke="#EFECE3" stroke-width="1.5" fill="none"/>${g}<rect x="${W/2-22}" y="${H/2-15}" width="44" height="30" fill="none" stroke="#EFECE3" stroke-opacity=".75" stroke-width="1"/>`;
+}
+function renderVF(){
+  if(!vfR||!S.src) return;
+  const box=$('vf'),cw=box.clientWidth,ch=box.clientHeight;if(!cw||!ch)return;
+  const cv=$('vfCanvas'),dpr=Math.min(2,window.devicePixelRatio||1),W=Math.round(cw*dpr),H=Math.round(ch*dpr);
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
+  const v=viewU(),U=buildU(FILM[S.film],LENS[S.lens],{...DEF_ADJ,filter:S.filter},{dev:S.dev,seed:7});
+  vfR.setSource(S.src.el,S.src.live);vfR.render({...U,...v},W,H);drawFrame(v,cw,ch);
+  if(S.ui.histo&&(frameN++%6===0||!S.src.live)) drawHisto(W,H);
+}
+function drawHisto(W,H){
+  const gl=vfR.gl,px=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
+  const bins=new Uint32Array(48);for(let i=0;i<px.length;i+=4*37){bins[Math.min(47,(px[i]*.2126+px[i+1]*.7152+px[i+2]*.0722)*48/256|0)]++;}
+  const m=Math.max(...bins),c=$('histo').getContext('2d');c.clearRect(0,0,96,40);c.fillStyle='#EFECE3';
+  bins.forEach((b,i)=>{const h=Math.sqrt(b/m)*36;c.fillRect(i*2,40-h,2,h);});
+}
+const MODES={A:'Auto',S:'Zeit',M:'Manuell',C:'Classic'};
+function renderCamUI(){
+  expose();const r=locked(),film=FILM[S.film];
+  $('tFilm').textContent=film.name+(film.type==='bw'&&S.filter!=='NEUTRAL'?' · '+S.filter:'');
+  $('tCount').textContent=r?String(r.shots.length).padStart(2,'0')+' / '+r.len:String(digitalRoll().shots.length).padStart(3,'0');
+  $('tFocal').textContent=S.focal+' mm · '+mp(S.focal).toFixed(1)+' MP';
+  $('tSrc').textContent=S.src.name;
+  $('vS').textContent=$('sS').textContent=fmtT(S.t);$('vISO').textContent=S.iso;$('sISO').textContent='ISO '+S.iso;
+  $('sMode').textContent=MODES[S.mode];$('vEV').textContent=fmtEV(S.dev);
+  document.querySelectorAll('.meter b').forEach(nd=>{nd.style.left=(clamp(S.dev,-2.2,2.2)+2.2)/4.4*100+'%';nd.classList.toggle('off',Math.abs(S.dev)>2.2);});
+  for(const [id,p] of [['rS','S'],['rISO','ISO'],['rEV','EV']]) $(id).setAttribute('aria-pressed',S.dialParam===p);
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.xmode===S.mode));
+  document.querySelectorAll('#focals button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.f===S.focal));
+  document.querySelectorAll('#sheet [data-ui]').forEach(b=>b.setAttribute('aria-pressed',!!S.ui[b.dataset.ui]));
+  $('histo').style.display=S.ui.histo?'block':'none';$('vf').classList.toggle('bare',S.ui.bare);
+  const last=lastDeveloped();$('bArch').style.backgroundImage=last&&!(r&&r.mode==='purist')?`url(${thumb(last)})`:'none';
+  $('cvFilm').textContent=film.name;$('cvInfo').textContent=(r?'eingelegt · ':'gewählt · ')+S.focal+' mm';
+  dirty=true;
+}
+const dialVals=()=>S.dialParam==='S'?SHUTTERS:S.dialParam==='ISO'?ISOS:COMPS;
+const dialOn=()=>S.dialParam==='S'?S.mode!=='A':S.dialParam==='ISO'?S.mode==='M':(S.mode==='A'||S.mode==='S');
+const dialCur=()=>{const v=dialVals(),c=S.dialParam==='S'?S.t:S.dialParam==='ISO'?S.iso:S.comp;if(S.dialParam==='EV')return v.findIndex(x=>Math.abs(x-c)<.01);return v.indexOf(nearest(v,c));};
+let dialBusy=0;
+function buildDial(){
+  const tr=$('track'),p=S.dialParam;
+  tr.innerHTML=dialVals().map((v,i)=>`<button data-i="${i}" tabindex="-1">${p==='S'?fmtT(v):p==='ISO'?v:fmtEV(v)}</button>`).join('');
+  syncDial();
+}
+function syncDial(){
+  const tr=$('track'),i=dialCur();$('dial').classList.toggle('auto',!dialOn());
+  tr.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('cur',j===i));
+  dialBusy=Date.now();tr.scrollLeft=i*56;
+}
+function setDial(i){
+  if(!dialOn())return;const v=dialVals();i=clamp(i,0,v.length-1);
+  if(S.dialParam==='S')S.t=v[i];else if(S.dialParam==='ISO')S.iso=v[i];else S.comp=v[i];
+  $('track').querySelectorAll('button').forEach((b,j)=>b.classList.toggle('cur',j===i));renderCamUI();
+}
+function fixDialParam(){if(!dialOn())S.dialParam=S.mode==='A'?'EV':'S';buildDial();}
+
+/* ---------- Aufnahme ---------- */
+function makeShot(roll,filmId,lensId,filter){
+  const r=frameSrcPx(S.focal),h=Math.min(1500,Math.round(r.h)),w=Math.round(h*2/3);
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(S.src.el,r.x,r.y,r.w,r.h,0,0,w,h);
+  const shot={id:uid++,n:roll.shots.length+1,roll:roll.id,src:c,w,h,filmId,lensId,adj:{...DEF_ADJ,filter},fav:false,thumb:null,
+    cap:{dev:S.dev,seed:Math.random()*16000000|0,t:S.t,iso:S.iso,focal:S.focal,mp:mp(S.focal),mode:S.mode,srcName:S.src.name,time:new Date()}};
+  roll.shots.push(shot);return shot;
+}
+function capture(){
+  const r=locked();
+  if(r&&r.shots.length>=r.len){toast('Rolle voll. Unter Films zurückspulen und entwickeln.');return;}
+  const roll=r||digitalRoll();makeShot(roll,S.film,S.lens,S.filter);
+  $('blk').classList.add('on');setTimeout(()=>$('blk').classList.remove('on'),90);
+  if(r&&r.shots.length===r.len)toast('Letzte Aufnahme belichtet. Die Rolle kann entwickelt werden.');
+  renderCamUI();
+}
+function renderShot(R,shot,maxH,before){
+  const h=Math.min(maxH,shot.h),w=Math.round(h*2/3);
+  const U=buildU(FILM[shot.filmId],before?LENS.neutral:LENS[shot.lensId],before?{...DEF_ADJ}:shot.adj,shot.cap);
+  R.setSource(shot.src);
+  R.render({...U,uSrcRect:[0,0,1,1],uSensor:[-1,-1,3,3],uFrame:[0,0,1,1],uAsp:1.5,uFramePx:w,uOutAsp:w/h,uMicroLod:Math.log2(Math.max(1,.008*shot.w)),uDim:0,uPeak:0,uZebra:0,uBypass:before?1:0},w,h);
+}
+function thumb(shot){if(!shot.thumb){renderShot(wkR,shot,300);shot.thumb=wkR.canvas.toDataURL('image/jpeg',.82);}return shot.thumb;}
+const rollOf=shot=>S.rolls.find(r=>r.id===shot.roll);
+const developedShots=()=>S.rolls.filter(r=>r.developed).flatMap(r=>r.shots);
+const lastDeveloped=()=>{const a=developedShots();return a.length?a.reduce((m,s)=>s.id>m.id?s:m):null;};
+const rollName=r=>r.demo?'BEISPIELE':r.mode==='digital'?'DIGITAL':FILM[r.filmId].name;
+
+/* ---------- Films ---------- */
+function curveSvg(f){
+  let d='';for(let i=0;i<=36;i++){const le=-2+i/12,y=tone(le+f.chOff[1],f.k[1],f.toe,f.sh,f.bp,f.wp);d+=(i?'L':'M')+(i*2).toFixed(1)+','+(38-clamp(y,0,1)*36).toFixed(1);}
+  return `<svg viewBox="0 0 72 40" aria-hidden="true"><path d="M0,39.5H72" stroke="currentColor" stroke-opacity=".3" stroke-width=".5"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`;
+}
+function renderFilms(){
+  const r=locked(),film=FILM[S.film];
+  const seg=(v,l)=>`<button data-mode="${v}" aria-pressed="${S.rollMode===v}">${l}</button>`;
+  let h=`<div><div class="lbl" style="margin-bottom:8px">Aufnahmemodus</div><div class="seg">${seg('digital','Digital')}${seg('analog','Analog')}${seg('purist','Purist')}</div></div>`;
+  if(r) h+=`<p class="status" style="margin:0"><b style="color:var(--ink)">${film.name}</b> ist eingelegt, ${r.shots.length} von ${r.len} belichtet.${r.mode==='purist'?' Film und Objektiv sind bis zur Entwicklung gesperrt.':' Der Film ist bis zur Entwicklung gesperrt.'}</p><button class="btn" id="bDevelop" ${r.shots.length?'':'disabled'}>Zurückspulen und entwickeln</button>`;
+  else if(S.rollMode!=='digital') h+=`<div class="seg">${[12,24,36].map(n=>`<button data-len="${n}" aria-pressed="${S.rollLen===n}">${n}</button>`).join('')}</div><button class="btn" id="bLoad">${film.name} einlegen · ${S.rollLen} Aufnahmen</button><p class="status" style="margin:0">${S.rollMode==='purist'?'PURIST: Film und Objektiv bleiben fest, keine Bildkontrolle vor der Entwicklung.':'ANALOG: Film bleibt fest, die Rolle wird gemeinsam entwickelt.'}</p>`;
+  else h+=`<p class="status" style="margin:0">DIGITAL: unbegrenzte Aufnahmen, freie Profilwahl, sofortige Bildkontrolle.</p>`;
+  const rows=t=>FILMS.filter(f=>f.type===t).map(f=>`<button class="row" data-film="${f.id}" aria-pressed="${S.film===f.id}"><span><div class="n">${f.name}</div><div class="d">${f.desc}</div></span>${curveSvg(f)}</button>`).join('');
+  h+=`<div><div class="lbl">Schwarz-Weiß</div>${rows('bw')}</div><div><div class="lbl">Farbe</div>${rows('color')}</div>`;
+  if(film.type==='bw') h+=`<div><div class="lbl" style="margin-bottom:8px">Farbfilter vor dem Objektiv</div><div class="chips">${Object.keys(FILTERS).map(k=>`<button data-filter="${k}" aria-pressed="${S.filter===k}">${k}</button>`).join('')}</div></div>`;
+  h+=`<div><div class="lbl">Objektiv</div>${LENSES.map(l=>`<button class="row lens" data-lens="${l.id}" aria-pressed="${S.lens===l.id}"><span><div class="n">${l.name}</div><div class="d">${l.desc}</div></span></button>`).join('')}</div>`;
+  $('filmsBody').innerHTML=h;
+}
+$('filmsBody').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const r=locked();
+  if(b.dataset.mode){if(r){toast('Es ist ein Film eingelegt. Erst zurückspulen und entwickeln.');return;}S.rollMode=b.dataset.mode;}
+  else if(b.dataset.len)S.rollLen=+b.dataset.len;
+  else if(b.dataset.film){if(r){toast('Der Film ist eingelegt und lässt sich erst nach der Entwicklung wechseln.');return;}S.film=b.dataset.film;}
+  else if(b.dataset.filter)S.filter=b.dataset.filter;
+  else if(b.dataset.lens){if(r&&r.mode==='purist'){toast('PURIST: Das Objektiv bleibt für diese Rolle fest.');return;}S.lens=b.dataset.lens;}
+  else if(b.id==='bLoad'){const roll={id:uid++,no:S.rolls.length+1,mode:S.rollMode,filmId:S.film,lensId:S.lens,len:S.rollLen,shots:[],developed:false,date:new Date()};S.rolls.push(roll);S.rollId=roll.id;toast(FILM[S.film].name+' eingelegt.');}
+  else if(b.id==='bDevelop'){r.developed=true;r.len=r.shots.length;S.rollId=null;S.rollMode='digital';r.shots.forEach(thumb);toast('Rolle '+String(r.no).padStart(3,'0')+' entwickelt. Der Kontaktbogen liegt im Archiv.');}
+  renderFilms();renderCamUI();
+});
+
+/* ---------- 03 DARKROOM ---------- */
+function openDark(shot){D.shot=shot;D.hist=[JSON.stringify(shot.adj)];D.pos=0;renderDark();}
+function commit(){D.hist=D.hist.slice(0,D.pos+1);D.hist.push(JSON.stringify(D.shot.adj));D.pos++;D.shot.thumb=null;darkBar();}
+function darkBar(){$('dkUndo').disabled=!D.shot||D.pos===0;$('dkRedo').disabled=!D.shot||D.pos>=D.hist.length-1;}
+function drawDark(){if(D.shot&&dkR)renderShot(dkR,D.shot,990,D.before);}
+function renderDark(){
+  const list=developedShots();if(!D.shot||!list.includes(D.shot))D.shot=list.length?(detailShot&&list.includes(detailShot)?detailShot:list[list.length-1]):null;
+  if(D.shot&&!D.hist.length){D.hist=[JSON.stringify(D.shot.adj)];D.pos=0;}
+  const s=D.shot;darkBar();
+  if(!s){$('dkBody').innerHTML='<p class="empty">Noch keine entwickelte Aufnahme. Unter Camera auslösen oder eine Rolle entwickeln.</p>';$('dkTag').textContent='';return;}
+  const roll=rollOf(s),film=FILM[s.filmId];
+  $('dkTag').textContent=`ROLLE ${String(roll.no).padStart(3,'0')} · ${String(s.n).padStart(2,'0')} · ${film.name}`;
+  let h=ADJ.map(([k,l,a,b,st])=>`<div class="adj"><label for="a_${k}">${l}</label><span class="val" id="v_${k}">${(+s.adj[k]).toFixed(2)}</span><span></span><input type="range" id="a_${k}" data-k="${k}" min="${a}" max="${b}" step="${st}" value="${s.adj[k]}"><button class="rs" data-reset="${k}" aria-label="${l} zurücksetzen">↺</button></div>`).join('');
+  if(film.type==='bw') h+=`<div><div class="lbl" style="margin-bottom:8px">Monochrome filter</div><div class="chips">${Object.keys(FILTERS).map(k=>`<button data-filter="${k}" aria-pressed="${s.adj.filter===k}">${k}</button>`).join('')}</div></div>`;
+  h+=`<div><div class="lbl" style="margin-bottom:8px">Rezepte</div><div class="rec"><input id="recName" type="text" maxlength="24" placeholder="Name des Rezepts" aria-label="Name des Rezepts"><button class="btn" id="recSave">Sichern</button></div>
+    <div class="chips" style="margin-top:8px">${S.recipes.map((r,i)=>`<button data-rec="${i}">${esc(r.name)}</button>`).join('')}</div></div>
+    <button class="btn quiet" id="recRoll">Einstellungen auf ganze Rolle übertragen (${roll.shots.length})</button>`;
+  $('dkBody').innerHTML=h;drawDark();
+}
+$('dkBody').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;D.shot.adj[k]=+e.target.value;$('v_'+k).textContent=(+e.target.value).toFixed(2);drawDark();});
+$('dkBody').addEventListener('change',e=>{if(e.target.dataset.k)commit();});
+$('dkBody').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!D.shot)return;const s=D.shot;
+  if(b.dataset.reset){s.adj[b.dataset.reset]=DEF_ADJ[b.dataset.reset];commit();}
+  else if(b.dataset.filter){s.adj.filter=b.dataset.filter;commit();}
+  else if(b.dataset.rec){s.adj={...S.recipes[+b.dataset.rec].adj};commit();toast('Rezept angewendet.');}
+  else if(b.id==='recSave'){const n=$('recName').value.trim()||'Rezept '+(S.recipes.length+1);S.recipes.push({name:n,adj:{...s.adj}});toast('Rezept „'+n+'“ gesichert.');}
+  else if(b.id==='recRoll'){const r=rollOf(s);r.shots.forEach(o=>{o.adj={...s.adj};o.thumb=null;});toast('Auf '+r.shots.length+' Aufnahmen übertragen. Die Originale bleiben unverändert.');}
+  else return;
+  renderDark();
+});
+$('dkUndo').onclick=()=>{if(D.pos>0){D.pos--;D.shot.adj=JSON.parse(D.hist[D.pos]);D.shot.thumb=null;renderDark();}};
+$('dkRedo').onclick=()=>{if(D.pos<D.hist.length-1){D.pos++;D.shot.adj=JSON.parse(D.hist[D.pos]);D.shot.thumb=null;renderDark();}};
+$('dkReset').onclick=()=>{if(!D.shot)return;D.shot.adj={...DEF_ADJ};commit();renderDark();};
+const before=v=>{D.before=v;drawDark();};
+for(const ev of ['pointerdown'])$('dkBefore').addEventListener(ev,()=>before(true));
+for(const ev of ['pointerup','pointerleave','pointercancel'])$('dkBefore').addEventListener(ev,()=>before(false));
+$('dkBefore').addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')before(true);});$('dkBefore').addEventListener('keyup',()=>before(false));
+function stepDark(d){const l=developedShots();if(!l.length)return;const i=l.indexOf(D.shot);openDark(l[(i+d+l.length)%l.length]);}
+$('dkPrev').onclick=()=>stepDark(-1);$('dkNext').onclick=()=>stepDark(1);
+
+/* ---------- 04 ARCHIVE ---------- */
+const dstr=d=>d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'});
+function renderArchive(){
+  const q=S.arQ.toLowerCase();let rolls=S.rolls.filter(r=>r.shots.length||!r.developed);if(S.arNewest)rolls=[...rolls].reverse();
+  let h='';
+  for(const r of rolls){
+    const shots=r.shots.filter(s=>(!S.arFav||s.fav)&&(!q||[FILM[s.filmId].name,LENS[s.lensId].name,'rolle '+r.no,s.cap.focal+' mm',String(s.n)].join(' ').toLowerCase().includes(q)));
+    if((q||S.arFav)&&!shots.length)continue;
+    h+=`<div class="roll"><h3>ROLLE ${String(r.no).padStart(3,'0')} · ${rollName(r)}</h3><div class="status">${r.demo?'Beispielaufnahmen aus den Testmotiven · ':''}${r.mode.toUpperCase()} · ${dstr(r.date)} · ${r.developed?shots.length+' Aufnahmen':r.shots.length+' von '+r.len+' belichtet, nicht entwickelt'}</div><div class="sheetGrid">`;
+    if(r.developed) h+=shots.map(s=>`<button class="cell${s.fav?' fav':''}" data-shot="${s.id}" style="background-image:url(${thumb(s)})" aria-label="Aufnahme ${s.n} öffnen"><span>${String(s.n).padStart(2,'0')}</span></button>`).join('');
+    else h+=r.shots.map(s=>`<div class="cell"><span>${String(s.n).padStart(2,'0')}</span></div>`).join('');
+    h+=`</div>${r.developed&&DL?`<button class="btn quiet" data-sheet="${r.id}">Kontaktbogen als JPEG</button>`:''}</div>`;
+  }
+  $('arBody').innerHTML=h||'<p class="empty">Keine Aufnahmen für diese Auswahl.</p>';
+}
+const findShot=id=>S.rolls.flatMap(r=>r.shots).find(s=>s.id===id);
+$('arBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.shot)openDetail(findShot(+b.dataset.shot));else if(b.dataset.sheet)saveSheet(S.rolls.find(r=>r.id===+b.dataset.sheet));});
+function openDetail(s){
+  detailShot=s;renderShot(wkR,s,1500);$('dtPic').src=wkR.canvas.toDataURL('image/jpeg',.92);$('dtImg').classList.remove('full');
+  const r=rollOf(s),f=FILM[s.filmId],c=s.cap,row=(a,b)=>`<dt>${a}</dt><dd>${esc(b)}</dd>`;
+  $('dtFav').textContent=s.fav?'Favorit ●':'Favorit';$('dtSave').style.display=DL?'':'none';
+  $('dtMeta').innerHTML=`<div class="meta"><div><div class="lbl">Aufnahme (real)</div><dl>${row('Zeit',fmtT(c.t))}${row('Sensor-ISO',c.iso)}${row('Blende','ƒ/1.6 fest')}${row('Brennweite',c.focal+' mm äquiv.')}${row('Modus',c.mode)}${row('Messung',fmtEV(c.dev)+' EV')}${row('Ausschnitt',c.mp.toFixed(1)+' MP')}${row('Datei',s.w+' × '+s.h)}${row('Motiv',c.srcName)}</dl></div>
+   <div><div class="lbl">Film (simuliert)</div><dl>${row('Rolle',String(r.no).padStart(3,'0')+' / '+String(s.n).padStart(2,'0'))}${row('Film',f.name)}${row('Nennwert','ISO '+f.iso)}${row('Objektiv',LENS[s.lensId].name)}${row('Filter',f.type==='bw'?s.adj.filter:'entfällt')}${row('Push/Pull',fmtEV(s.adj.push))}${row('Korn-Seed',c.seed)}</dl></div></div>
+   ${DL?'':'<p class="status">Der Dateiexport steht in dieser Ansicht nicht zur Verfügung.</p>'}`;
+  $('detail').classList.add('on');
+}
+$('dtClose').onclick=()=>{$('detail').classList.remove('on');renderArchive();};
+$('dtFav').onclick=()=>{detailShot.fav=!detailShot.fav;$('dtFav').textContent=detailShot.fav?'Favorit ●':'Favorit';};
+$('dtFull').onclick=()=>$('dtImg').classList.toggle('full');
+$('dtDark').onclick=()=>{$('detail').classList.remove('on');openDark(detailShot);setTab('darkroom');};
+function bytes(dataUrl){const b=atob(dataUrl.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
+async function save(filename,canvas){
+  if(!DL)return;try{await DL.save({filename,data:bytes(canvas.toDataURL('image/jpeg',.93))});toast('Gesichert: '+filename);}
+  catch(err){toast(err&&err.code==='declined'?'Export abgebrochen.':'Export nicht möglich. Bitte erneut versuchen.');}
+}
+$('dtSave').onclick=()=>{const s=detailShot;renderShot(wkR,s,1500);save(`lichtwerk-r${String(rollOf(s).no).padStart(3,'0')}-${String(s.n).padStart(2,'0')}.jpg`,wkR.canvas);};
+function saveSheet(r){
+  const cols=6,cw=240,ch=360,gap=10,pad=60,rows=Math.ceil(r.shots.length/cols),W=pad*2+cols*cw+(cols-1)*gap,H=pad*2+70+rows*(ch+44);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  x.fillStyle='#E9E4D8';x.fillRect(0,0,W,H);x.fillStyle='#101110';x.font='600 26px Helvetica Neue,Helvetica,Arial,sans-serif';
+  x.fillText(`LICHTWERK    ROLLE ${String(r.no).padStart(3,'0')}    ${rollName(r)}    ${dstr(r.date)}`,pad,pad+26);
+  r.shots.forEach((s,i)=>{const cx=pad+(i%cols)*(cw+gap),cy=pad+70+(i/cols|0)*(ch+44);
+    x.fillStyle='#101110';x.fillRect(cx-5,cy-5,cw+10,ch+36);renderShot(wkR,s,ch);x.drawImage(wkR.canvas,cx,cy,cw,ch);
+    x.fillStyle='#AE9464';x.font='600 16px Menlo,monospace';x.fillText(String(s.n).padStart(2,'0')+'  '+FILM[s.filmId].name,cx+2,cy+ch+22);
+    if(s.fav){x.strokeStyle='#C52B23';x.lineWidth=4;x.beginPath();x.ellipse(cx+cw/2,cy+ch/2,cw/2+2,ch/2+2,0,0,7);x.stroke();}});
+  save(`lichtwerk-kontaktbogen-r${String(r.no).padStart(3,'0')}.jpg`,c);
+}
+$('arQ').addEventListener('input',e=>{S.arQ=e.target.value;renderArchive();});
+$('arFav').onclick=()=>{S.arFav=!S.arFav;$('arFav').setAttribute('aria-pressed',S.arFav);renderArchive();};
+$('arSort').onclick=()=>{S.arNewest=!S.arNewest;$('arSort').textContent=S.arNewest?'Neu':'Alt';renderArchive();};
+
+/* ---------- Navigation, Bedienung ---------- */
+function setTab(t){
+  S.tab=t;setFull(false);sheetOpen(false);document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+t));
+  if(t==='films')renderFilms();if(t==='darkroom')renderDark();if(t==='archive'){$('detail').classList.remove('on');renderArchive();}
+  if(t==='camera'){renderCamUI();syncDial();}
+  moveThumb();
+}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.tab);});
+$('focals').innerHTML=FOCALS.map(f=>`<button data-f="${f}" aria-pressed="false" aria-label="${f} Millimeter">${f}</button>`).join('');
+$('focals').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.focal=+b.dataset.f;renderCamUI();}});
+const meterHTML=[-2,-1.5,-1,-.5,0,.5,1,1.5,2].map(v=>`<i class="${v%1?'':'z'}" style="left:${(v+2.2)/4.4*100}%"></i>`).join('')+'<b></b>';document.querySelectorAll('.meter').forEach(m=>m.innerHTML=meterHTML);
+for(const [id,p] of [['rS','S'],['rISO','ISO'],['rEV','EV']])$(id).onclick=()=>{S.dialParam=p;buildDial();renderCamUI();};
+function setMode(m){S.mode=m;if(m!=='A')S.t=nearest(SHUTTERS,S.t);if(m==='M'||m==='C')S.comp=0;expose();fixDialParam();renderCamUI();}
+$('track').addEventListener('scroll',()=>{if(Date.now()-dialBusy<120)return;const i=Math.round($('track').scrollLeft/56);if(i!==dialCur())setDial(i);});
+$('track').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setDial(+b.dataset.i);syncDial();}});
+$('track').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setDial(dialCur()+(e.key==='ArrowRight'?1:-1));syncDial();}});
+$('bShutter').onclick=capture;
+$('vf').onclick=()=>{S.ui.bare=!S.ui.bare;renderCamUI();};
+$('vf').addEventListener('keydown',e=>{if(e.key==='Enter'){S.ui.bare=!S.ui.bare;renderCamUI();}});
+$('sheet').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.xmode)setMode(b.dataset.xmode);
+  if(b.dataset.ui){S.ui[b.dataset.ui]=!S.ui[b.dataset.ui];renderCamUI();}
+  if(b.dataset.body){$('phone').dataset.body=b.dataset.body;document.querySelectorAll('#bodySeg button').forEach(x=>x.setAttribute('aria-pressed',x===b));}});
+$('dim').addEventListener('input',e=>{S.ui.dim=+e.target.value;dirty=true;});
+$('bArch').onclick=()=>{const r=locked();if(r&&r.mode==='purist'){toast('PURIST: keine Bildkontrolle vor der Entwicklung.');return;}setTab('archive');const l=lastDeveloped();if(l)openDetail(l);};
+
+/* ---------- Motivquelle ---------- */
+let stream=null;
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}
+function setSrc(src,key){stopCam.keep||stopCam();S.src=src;document.querySelectorAll('#srcBtns button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.src===key));vfR&&vfR.setSource(src.el,true);renderCamUI();}
+const sceneCache={};
+function useScene(k){const el=sceneCache[k]||(sceneCache[k]=scene(k));setSrc({el,w:1200,h:1600,ev:SCENES[k].ev,name:'TESTMOTIV',live:false},k);$('srcMsg').textContent='Die drei Testmotive sind generiert, keine Fotos.';}
+$('srcBtns').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b||!b.dataset.src)return;
+  if(b.dataset.src!=='camera'){useScene(b.dataset.src);return;}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+    const v=document.createElement('video');v.playsInline=true;v.muted=true;v.srcObject=st;await v.play();
+    stopCam();stream=st;stopCam.keep=true;setSrc({el:v,w:v.videoWidth,h:v.videoHeight,ev:8,name:'KAMERA LIVE',live:true},'camera');stopCam.keep=false;
+    $('srcMsg').textContent='Die Kamera läuft. Ein anderes Motiv schaltet sie wieder ab.';
+  }catch(err){$('srcMsg').textContent='Die Kamera ist in dieser Ansicht nicht verfügbar. Ein Testmotiv oder ein eigenes Bild funktioniert überall.';}
+});
+$('file').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;const img=new Image();
+  img.onload=()=>{const k=Math.min(1,2400/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);
+    setSrc({el:c,w:c.width,h:c.height,ev:9,name:'EIGENES BILD',live:false},'file');$('srcMsg').textContent='Eigenes Bild geladen. Es bleibt in diesem Browser.';};
+  img.onerror=()=>{$('srcMsg').textContent='Dieses Bild ließ sich nicht lesen. JPEG oder PNG funktionieren.';};
+  img.src=URL.createObjectURL(f);e.target.value='';
+});
+
+/* ---------- Leiste, Technik-Panel, Vollbild, Startseite ---------- */
+function moveThumb(){const b=document.querySelector('.tabs [aria-selected="true"]'),t=$('thumb');t.style.width=b.offsetWidth+'px';t.style.transform=`translateX(${b.offsetLeft}px)`;}
+function sheetOpen(v){if(!v&&$('sheet').contains(document.activeElement))$('grab').focus({preventScroll:true});const sh=$('sheet');sh.style.transition='';sh.style.transform='';sh.style.visibility='';sh.classList.toggle('on',v);$('scrim').classList.toggle('on',v);$('grab').setAttribute('aria-expanded',v);if(v)syncDial();}
+function setFull(v){$('phone').classList.toggle('full',v);$('bFull').setAttribute('aria-pressed',v);dirty=true;}
+/* Wischgeste: folgt dem Finger, rastet beim Loslassen ein. opening=true zieht das Panel auf, sonst zu. */
+let swallow=false;
+function swipe(el,opening){
+  let y0=null,dy=0,moved=false;const sh=$('sheet');
+  el.addEventListener('pointerdown',e=>{if(e.target.closest('.dial,input'))return;y0=e.clientY;dy=0;moved=false;});
+  addEventListener('pointermove',e=>{if(y0===null)return;dy=(e.clientY-y0)/SC;
+    if(!moved&&Math.abs(dy)>10&&(opening?dy<0:dy>0)){moved=true;sh.style.transition='none';sh.style.visibility='visible';$('scrim').style.transition='none';}
+    if(moved){const h=sh.offsetHeight;sh.style.transform=`translateY(${opening?clamp(h+dy,0,h):clamp(dy,0,h)}px)`;$('scrim').style.opacity=opening?clamp(-dy/h,0,1):clamp(1-dy/h,0,1);}});
+  const end=()=>{if(y0===null)return;y0=null;if(!moved)return;$('scrim').style.opacity='';$('scrim').style.transition='';swallow=true;setTimeout(()=>swallow=false,60);sheetOpen(opening?dy<-48:dy<72);};
+  addEventListener('pointerup',end);addEventListener('pointercancel',end);
+  el.addEventListener('click',e=>{if(swallow){e.stopPropagation();e.preventDefault();}},true);
+}
+swipe($('ctl'),true);swipe($('sheet'),false);
+$('grab').onclick=()=>sheetOpen(true);$('grab2').onclick=()=>sheetOpen(false);$('scrim').onclick=()=>sheetOpen(false);
+$('sum').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p){S.dialParam=b.dataset.p;buildDial();renderCamUI();}sheetOpen(true);});
+$('bFull').onclick=()=>setFull(!$('phone').classList.contains('full'));
+addEventListener('keydown',e=>{if(e.key==='Escape'){if($('sheet').classList.contains('on'))sheetOpen(false);else setFull(false);}});
+new ResizeObserver(()=>{dirty=true;}).observe($('vf'));
+function cover(v){$('cover').classList.toggle('out',!v);$('phone').classList.toggle('cov',v);}
+$('cover').onclick=()=>cover(false);
+$('showCover').onclick=()=>{setTab('camera');cover(true);};
+
+/* ---------- Start ---------- */
+let SC=1;
+function fit(){const s=SC=clamp(Math.min((innerHeight-72)/852,(innerWidth-56)/393),.62,1);$('stage').style.setProperty('--s',s);}
+addEventListener('resize',fit);fit();
+function loop(){if((dirty||S.src&&S.src.live)&&S.tab==='camera'){dirty=false;renderVF();}requestAnimationFrame(loop);}
+function start(saved){
+  if(!vfR||!dkR||!wkR){$('vf').insertAdjacentHTML('beforeend','<span class="tag" style="left:12px;top:50%">WebGL 2 fehlt. Der Sucher braucht einen aktuellen Browser.</span>');return;}
+  moveThumb();document.fonts&&document.fonts.ready.then(moveThumb);
+  for(const k of ['film','lens','filter','focal','mode','t','iso','comp'])if(saved&&saved[k]!==undefined&&(k!=='film'||FILM[saved[k]])&&(k!=='lens'||LENS[saved[k]]))S[k]=saved[k];
+  const keep={film:S.film,lens:S.lens,focal:S.focal,mode:S.mode,comp:S.comp,filter:S.filter};
+  const demo={id:uid++,no:1,mode:'digital',demo:true,filmId:null,lensId:null,len:Infinity,shots:[],developed:true,date:new Date()};S.rolls.push(demo);
+  S.mode='A';S.comp=0;
+  for(const [sc,film,lens,focal,filter] of [['night','cinema800','luminous50',35,'NEUTRAL'],['night','noir1600','classic50',50,'NEUTRAL'],['back','gold200','reportage35',28,'NEUTRAL'],['back','mono100','classic50',35,'ORANGE'],['chart','color400','neutral',28,'NEUTRAL'],['chart','mono400','neutral',28,'NEUTRAL']]){
+    const el=sceneCache[sc]||(sceneCache[sc]=scene(sc));S.src={el,w:1200,h:1600,ev:SCENES[sc].ev,name:'TESTMOTIV',live:false};S.focal=focal;expose();makeShot(demo,film,lens,filter);}
+  Object.assign(S,keep);
+  S.recipes.push({name:'Kräftig',adj:{...DEF_ADJ,grade:.8,black:.3,grain:1.3}},{name:'Weich gepullt',adj:{...DEF_ADJ,push:-1,exp:.4,grade:-.5,hal:1.4}});
+  useScene('night');fixDialParam();renderCamUI();requestAnimationFrame(loop);
+  window.claude?.use?.('downloads').then(d=>{DL=d;if(S.tab==='archive')renderArchive();}).catch(()=>{});
+}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({film:S.film,lens:S.lens,filter:S.filter,focal:S.focal,mode:S.mode,t:S.t,iso:S.iso,comp:S.comp}));
+if(hot?.ready)hot.ready(start);else start(hot?.data??{});
+</script>
+</body>
+</html>
