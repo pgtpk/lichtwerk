@@ -1,6 +1,6 @@
 # Eigene Filmprofile
 
-Die Profile stehen in `Form35/Resources/Profiles/films.json`. Ein neuer Eintrag im Feld `profiles` genügt; die App zeigt ihn nach dem nächsten Build unter Films.
+Die Profile stehen in `Form35/Resources/Profiles/films.json`. Ein neuer Eintrag im Feld `profiles` genügt; die App zeigt ihn nach dem nächsten Build im Filmmenü.
 
 ```json
 {
@@ -62,7 +62,7 @@ Alle Felder mit drei Werten brauchen genau drei, die Matrix genau neun. Fehlt et
 3. In Xcode ⌘U: Die Tests prüfen, dass die Kurve monoton steigt, im Wertebereich bleibt und sich das Profil von jedem anderen unterscheidet.
 4. Am Gerät mit einem Motiv prüfen, das Schatten, Hauttöne und eine Lichtquelle enthält.
 
-Die Kurve jedes Films ist unter Films neben dem Namen gezeichnet; sie stammt aus derselben Formel wie das Bild.
+Im Filmmenü zeigt jede Zeile den Tonwertkeil des Films, oben stehen Kurve und Keil des eingelegten Films; beides stammt aus derselben Formel wie das Bild.
 
 ## Version
 

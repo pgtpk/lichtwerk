@@ -4,80 +4,67 @@
 
 | | Stand |
 |---|---|
-| Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus |
-| Unit-Tests | **53 von 53 bestanden**, darunter vier, die die Shader im Simulator wirklich auf der GPU rechnen |
-| Für das Gerät signiert und zu TestFlight geladen | **ja** für Phase 1; für die Phasen 2 bis 4 noch nicht |
-| App bedient, im Simulator oder auf einem iPhone | **nein** für die Phasen 2 bis 4 |
+| Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
+| Unit-Tests | **54 von 54 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen |
+| Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
-Geprüft ist: Der Code baut, die Geometrie stimmt, die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Rollen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
+Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
 
-Ungeprüft ist alles, was man sehen oder anfassen muss: wie die Filme auf echten Motiven aussehen, Layout, Gesten, Bildrate, manuelle Belichtung, Fokus, Camera Control.
+Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit echter Kamera läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht.
 
-## Phase 1 (im TestFlight-Build)
+## Bedienung
 
-Projekt, Designsystem, Kameraberechtigung, Session, Messsucher mit fünf Leuchtrahmen, Vollbild, Aufnahme und atomare Ablage, Technik-Panel, Startseite.
-
-## Phase 2: Filmsimulation
-
-| Funktion | Datei |
+| Bereich | Was er kann |
 |---|---|
-| Metal-Sucher mit Filmsimulation, 30 Bilder je Sekunde angefordert | `Rendering/FilmRenderer.swift`, `Features/Viewfinder/ViewfinderView.swift` |
-| Shader: Objektiv, Bloom, Halation, Filmkurve, Korn | `Rendering/Shaders.metal` |
-| Zwölf Filmprofile, sechs Objektivprofile als versionierte JSON-Dateien | `Resources/Profiles/` |
-| Eine Parameterfunktion für Sucher und Export | `Film/FilmMath.swift` |
-| Entwicklung gespeicherter Aufnahmen, Export | `Rendering/Developer.swift`, `Rendering/Exporter.swift` |
+| **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
+| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Seitlich wischen wechselt das Objektiv. Unten: Licht, Brennweiten, gleichzeitige Aufnahme; Archiv, Auslöser, Kamerawechsel. Nach oben wischen öffnet die Technik |
+| **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
+| **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. Rückgängig, Wiederholen, Rezepte |
+| **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Export, Darkroom, Herz. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
 
-## Phase 3: Kamerasteuerung
+## Kamera
 
 | Funktion | Anmerkung |
 |---|---|
-| Belichtungsmodi Auto, Zeit, Manuell, Classic | Zeitvorwahl kennt iOS nicht; die App führt die ISO fünfmal je Sekunde der Messung nach |
-| Classic | Sensor-ISO folgt dem Nennwert des Films, begrenzt auf den Bereich des Sensors |
-| Manueller Fokus | Schalter MF und Regler im Technik-Panel |
-| Farbfilter für Schwarz-Weiß | Neutral, Gelb, Orange, Rot, Grün, Blau |
-| Focus Peaking, Zebra | im Shader |
-| Camera Control | Brennweite und Belichtungskorrektur als Bedienelemente; Druck löst aus. Nur aktiv, wenn das Gerät es meldet |
+| Belichtungsmodi Auto, Zeit, Manuell, Classic | Zeitvorwahl kennt iOS nicht; die App führt die ISO der Messung nach |
+| Manueller Fokus, Peaking, Zebra, Raster | im Technik-Panel |
+| **Dauerlicht** | Tippen schaltet ein und aus, langes Drücken wechselt zwischen 25, 50 und 100 Prozent. Nur an der Rückkamera |
+| **Frontkamera** | Taste rechts neben dem Auslöser. Der Sucher ist gespiegelt, das gespeicherte Bild nicht |
+| **Gleichzeitige Aufnahme** | Beide Kameras lösen zusammen aus; es entstehen zwei Aufnahmen mit aufeinanderfolgenden Nummern. Braucht eine Mehrkamera-Session; kann das Gerät sie nicht tragen, meldet die App das und bleibt bei einer Kamera |
+| Camera Control | Brennweite und Belichtungskorrektur; Druck löst aus |
 
-## Phase 4: Rollen, Dunkelkammer, Archiv
+## Was sich gegenüber der Vorgabe geändert hat
 
-| Funktion | Anmerkung |
-|---|---|
-| Rollen Digital, Analog, Purist | 12, 24 oder 36 Aufnahmen; Film fest, bei Purist auch das Objektiv und keine Bildkontrolle |
-| Gemeinsame Entwicklung | „Zurückspulen und entwickeln“ unter Films |
-| Dunkelkammer | zwölf Regler, Undo und Redo, Vorher, Zurücksetzen, Rezepte, Übertragung auf die Rolle |
-| Archiv | Kontaktbögen, Favoriten mit rotem Kreis, Suche, Sortierung, 100-Prozent-Ansicht, Metadaten |
-| Export | HEIF, JPEG, unverändertes Original; Kontaktbogen als JPEG und PDF; über das Share Sheet, auch in die Fotomediathek |
+- **Keine Modi Digital, Analog, Purist.** Es gibt eine fortlaufende Zählung; jede Aufnahme ist sofort im Archiv. Unentwickelte Rollen aus früheren Builds werden beim Start sichtbar gemacht.
+- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, Objektive wechselt der Wisch im Sucher.
+- **Archiv ohne Textsuche und ohne Rollen-Kontaktbögen.** Es gibt den Favoritenfilter und einen Kontaktbogen über alle gezeigten Aufnahmen (JPEG, PDF).
+- **Keine Übertragung einer Entwicklung auf die ganze Rolle**, weil es keine Rollen mehr gibt. Rezepte übernehmen das Bild für Bild.
 
-## Abweichungen von der Vorgabe
+Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, kein TIFF; Export höchstens 6000 Pixel an der langen Seite; kein Crop; kein Histogramm; nur Hochformat; keine App Intents, keine LockedCameraCapture-Erweiterung; keine thermische Anpassung.
 
-- **Ablage in JSON-Dateien statt SwiftData.** Je Aufnahme, Rolle und Rezeptliste eine Datei, atomar geschrieben. Das ist gegen Datenverlust leicht zu prüfen und getestet.
-- **Rechnen in 8 Bit je Kanal, sRGB.** Die Vorgabe nennt 16-Bit-Float und Display P3. Die Originale bleiben unverändert erhalten; die Entwicklung rechnet sie nach sRGB um. Bei starken Korrekturen sind Tonwertabrisse möglich.
-- **Kein RAW, kein 16-Bit-TIFF.**
-- **Export höchstens 6000 Pixel an der langen Seite.** Größere Ausschnitte (28 mm) werden verkleinert, bis gekacheltes Rendern eingebaut ist.
-- **Kein Crop und kein Regler „Development“** in der Dunkelkammer. Keine Vergleichsansicht im Archiv.
-- **Kein Histogramm, keine Lupe, kein Horizont** im Sucher.
-- **Nur Hochformat.**
-- **Objektiv „ELMAR 50“ heißt „VINTAGE 50“**, weil Elmar ein Markenname von Leica ist.
-- **Keine LockedCameraCapture-Erweiterung, keine App Intents.**
-- **Keine thermische Anpassung.**
+## Grenzen, die das Gerät setzt
+
+- **Lichtkegel.** Die öffentliche Schnittstelle erlaubt nur die Helligkeit des Lichts, nicht die Breite des Kegels. „Partiell“ heißt hier deshalb: gedimmt.
+- **Weitwinkel füllt den Bildschirm nicht.** Bei 28 und 35 mm ist der Ausschnitt breiter, als der Sensor bei voller Bildschirmhöhe liefern kann. Über und unter dem Bild bleibt es dann schwarz; ab 50 mm reicht das Livebild bis an die Ränder.
+- **Gleichzeitige Aufnahme löst geringer auf.** Im Mehrkamera-Betrieb gibt das Gerät kleinere Fotos frei als mit einer Kamera allein. Wie groß genau, zeigt die Megapixel-Angabe im Sucher.
+- **Frontkamera.** Ihre Auflösung ist niedriger; lange Brennweiten schneiden entsprechend stark zu.
 
 ## Am Gerät zu prüfen
 
-1. Läuft der Sucher flüssig, und sieht jeder Film anders aus? Nachts mit CINEMA 800 auf Lichthöfe achten.
-2. Deckt sich der Leuchtrahmen mit dem entwickelten Bild im Archiv, bei 35 und 90 mm?
-3. Stimmen Sucher und entwickeltes Bild in Helligkeit und Farbe überein?
-4. Greifen Zeit und ISO in den Modi Zeit und Manuell? Pendelt die ISO in der Zeitvorwahl?
-5. Fokus: MF einschalten, Regler bewegen, Peaking dazu.
-6. Camera Control: erscheinen „Brennweite“ und „Korrektur“, löst der Druck aus?
-7. Analog-Rolle mit 12 Aufnahmen: Zählwerk, Sperre des Films, App mittendrin beenden und neu starten, entwickeln.
-8. Dunkelkammer: Regler, Undo, Vorher; reagiert das Bild ohne spürbare Verzögerung?
-9. Export als HEIF in die Fotomediathek; Kontaktbogen als PDF.
+1. Füllt die Kamera den Bildschirm, und bleibt die Leiste in jedem Bereich frei und lesbar?
+2. Liegt der Leuchtrahmen frei zwischen Leiste und Bedienzone, und deckt er sich mit dem Bild im Archiv?
+3. Objektivwechsel per Wisch: Kommt er zuverlässig, ohne dass ein Tipp die Anzeigen ausblendet?
+4. Filmmenü: Wirkt der Film sofort im freien Streifen? Lässt es sich nach rechts wegwischen?
+5. Darkroom: Läuft das Lineal flüssig, reagiert das Bild ohne spürbare Verzögerung?
+6. Archiv: Blättern, Zoomen mit zwei Fingern und Doppeltipp, Aufnahmedaten per Wisch nach oben, Herz, Export.
+7. Licht: ein, aus, drei Helligkeiten per langem Druck.
+8. Frontkamera: Bild aufrecht, Sucher gespiegelt, Aufnahme im Archiv richtig herum?
+9. Gleichzeitige Aufnahme: Entstehen zwei Aufnahmen? Welche Megapixel-Zahl zeigt der Sucher?
 10. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
-- Die Farbabstimmung der Filme stammt aus dem Browser-Entwurf mit generierten Testbildern. Auf echten Fotos wird sie Nacharbeit brauchen.
-- Das Livebild der Kamera und das gespeicherte Foto durchlaufen bei Apple unterschiedliche Verarbeitung. Sucher und Ergebnis können deshalb leicht voneinander abweichen.
-- Das Einstellrad und die Wischgeste des Panels teilen sich die Berührung; das Zusammenspiel ist nur am Gerät zu beurteilen.
-- Ein Export in voller Größe belegt kurzzeitig mehrere hundert Megabyte.
-- Bei 28 mm im Vollbild bleiben oben und unten schwarze Streifen, weil der Sensor dort kein Bild liefert.
+- Frontkamera und Mehrkamera-Session sind nie auf einem Gerät gelaufen. Hier ist der erste Fehler am wahrscheinlichsten.
+- Wisch im Sucher (Objektiv), Wisch nach oben (Technik) und Tipp (Anzeigen ausblenden) teilen sich dieselbe Fläche.
+- Das Archiv lädt je Seite ein Bild mit 2400 Pixeln; bei vielen Aufnahmen ist der Speicherbedarf zu beobachten.
+- Die Farbabstimmung der Filme stammt aus dem Browser-Entwurf und braucht Nacharbeit an echten Motiven.

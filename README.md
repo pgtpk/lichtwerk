@@ -1,6 +1,6 @@
 # Form 35
 
-Native iOS-Kamera für das iPhone 16: ein digitaler Messsucher mit Leuchtrahmen für 28, 35, 50, 75 und 90 mm, zwölf Filmprofilen, Filmrollen, Dunkelkammer und Archiv.
+Native iOS-Kamera für das iPhone 16: ein digitaler Messsucher mit Leuchtrahmen für 28, 35, 50, 75 und 90 mm, zwölf Filmprofilen, Dunkelkammer und Archiv.
 
 Stand: **Phasen 1 bis 4**. Was genau implementiert, kompiliert und am Gerät geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
@@ -34,10 +34,10 @@ Form35/
   App/            Einstieg, Abhängigkeiten, Leiste der vier Bereiche
   Camera/         AVCaptureSession, Belichtung, Fokus, Camera Control
   Core/           Suchergeometrie, Belichtungsformate
-  Film/           Filmprofile, Entwicklungswerte, Filmmathematik, Rollen und Bibliothek
+  Film/           Filmprofile, Entwicklungswerte, Filmmathematik, Bibliothek
   Rendering/      Metal-Shader, Renderer, Entwicklung, Export
   DesignSystem/   Farben, Typografie, Abstände, Bewegung, Haptik, Bedienelemente, Logo
-  Features/       Startseite, Sucher, Films, Darkroom, Archive
+  Features/       Startseite, Sucher, Filmmenü, Darkroom, Archive
   Persistence/    Originaldateien, Metadaten, Rollen, Rezepte
   Resources/      Filmprofile und Objektivprofile als JSON
 Form35Tests/      Unit-Tests
