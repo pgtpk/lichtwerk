@@ -5,12 +5,12 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **70 von 70 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **83 von 83 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
 
-Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit echter Kamera läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht, Langzeitbelichtung, Fokus auf einen Punkt.
+Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Gerät läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht, Langzeitbelichtung, Fokus auf einen Punkt, Ortung und Kompass.
 
 ## Bedienung
 
@@ -21,6 +21,22 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit e
 | **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
 | **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
 | **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Papierkorb, Export, Darkroom, Herz. Löschen fragt nach und entfernt Original und Entwicklung endgültig. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
+
+## Sucher und Info-Icons
+
+| Funktion | Anmerkung |
+|---|---|
+| **Aufgeräumter Sucher** | Standard. Nach 3 Sekunden ohne Berührung treten Wertezeile, Brennweiten, Licht, Marken und Info-Icons zurück; Auslöser, Archiv, Kamerawechsel, Leuchtrahmen und Leiste bleiben. Jede Berührung holt alles zurück. Solange Technik, Einstellungen, Filmmenü oder eine Detailansicht offen sind oder eine Aufnahme läuft, blendet nichts aus |
+| **Info-Icons** | Ort, goldene Stunde, blaue Stunde, Richtung der Sonne. Einzeln schaltbar, ab Werk aus. Antippen öffnet eine kompakte Detailansicht. Wahlweise dauerhaft sichtbar |
+| Sonnenstand | auf dem Gerät gerechnet (Näherung nach NOAA). Goldene Stunde: Sonne zwischen −4° und +6°; blaue Stunde: −6° bis −4° |
+| Richtung der Sonne | Pfeil relativ zur Blickrichtung der Kamera, aus dem Kompass. Ohne Kompass steht die Himmelsrichtung als Text |
+| Ortung | läuft nur, solange ein Icon eingeschaltet und die Kamera zu sehen ist. Der Ortsname wird erst nach etwa 500 m oder zehn Minuten neu ermittelt |
+| **Ortsstempel** | wahlweise beim Export unten links ins Bild, mit oder ohne Koordinaten. Ab Werk aus. Original und Archiv bleiben ohne Stempel; in die EXIF-Daten schreibt die App keinen Ort |
+| Einstellungen | eigenes Blatt, erreichbar über „Einstellungen" im Technik-Panel: Sucher, Info-Icons, Export, Gehäuse |
+
+**Berechtigungen:** `NSLocationWhenInUseUsageDescription` (Standort, nur während der Nutzung). iOS fragt erst, wenn das erste Info-Icon eingeschaltet wird. Eine besondere Capability im Entwickler-Account braucht das nicht.
+
+**Nicht gebaut:** Wetter und Temperatur (WeatherKit) und das Sperrbildschirm-Widget. Beide brauchen Einrichtung im Entwickler-Account und zusätzliche Targets.
 
 ## Kamera
 
@@ -69,7 +85,11 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 11. MF: Tipp auf ein nahes Objekt, dann auf den Hintergrund. Bleibt die Schärfe stehen, wenn Du die Kamera schwenkst? Folgt das Lineal?
 12. Modus Zeit, 10 s vom Stativ oder aufgelegt, nachts: Zählt die Anzeige die Einzelbilder, entsteht ein Bild, verwischt Bewegung?
 13. Blende ƒ1.4 gegen ƒ8 mit LUMINOUS 50: Unterschied an den Bildrändern sichtbar?
-14. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
+14. Aufgeräumter Sucher: Treten die Nebenanzeigen nach 3 Sekunden zurück und kommen bei Berührung wieder? Bleiben Einstellrad und Fokus-Tipp ungestört?
+15. Info-Icons einschalten: Fragt iOS nach dem Standort? Stimmen Ort und Zeiten der goldenen Stunde?
+16. Richtung der Sonne: Zeigt der Pfeil nach oben, wenn die Kamera auf die Sonne blickt? Hier ist offen, ob der Kompass bei aufrecht gehaltenem iPhone die Blickrichtung der Kamera meldet.
+17. Ortsstempel einschalten, exportieren: Steht der Ort unten links im Bild, und nur dort?
+18. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
