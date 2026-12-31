@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Startseite: Leuchtrahmen und Messfeld zeichnen sich, darunter die Wortmarke. Antippen öffnet die Kamera.
+/// Startseite: Leuchtrahmen und Messfeld zeichnen sich, darunter die kursive Wortmarke. Antippen öffnet die Kamera.
 struct CoverView: View {
     let onOpen: () -> Void
     @State private var drawn = false
@@ -12,10 +12,10 @@ struct CoverView: View {
             VStack(alignment: .leading, spacing: 0) {
                 CoverMark(progress: drawn ? 1 : 0)
                     .aspectRatio(393.0 / 470.0, contentMode: .fit)
-                Text("Form 35")
-                    .font(Typography.wordmark)
-                    .tracking(-1.8)
-                    .foregroundStyle(Palette.ivory)
+                LogoShape()
+                    .fill(Palette.ivory)
+                    .aspectRatio(LogoShape.aspectRatio, contentMode: .fit)
+                    .frame(height: 64)
                     .opacity(drawn ? 1 : 0)
                     .offset(y: drawn ? 0 : 14)
                     .padding(.horizontal, 28)

@@ -31,7 +31,7 @@ Unter **Secrets**:
 | `ASC_KEY_ID` | Key ID |
 | `ASC_ISSUER_ID` | Issuer ID |
 | `ASC_KEY_P8` | gesamter Inhalt der `.p8`-Datei, mit den Zeilen `-----BEGIN PRIVATE KEY-----` und `-----END PRIVATE KEY-----` |
-| `APPLE_TEAM_ID` | Team-ID, zehn Zeichen, unter developer.apple.com → *Membership* |
+| `TEAM_ID` | Team-ID, zehn Zeichen, unter developer.apple.com → *Membership* |
 
 Unter **Variables**:
 

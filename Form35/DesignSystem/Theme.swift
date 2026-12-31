@@ -82,7 +82,6 @@ enum Spacing {
 
 /// SF Pro mit tabellarischen Ziffern für alle technischen Anzeigen.
 enum Typography {
-    static let wordmark = Font.system(size: 52, weight: .semibold)
     static let readout = Font.system(size: 24, weight: .medium).monospacedDigit()
     static let value = Font.system(size: 15, weight: .medium).monospacedDigit()
     static let control = Font.system(size: 14, weight: .medium).monospacedDigit()
