@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **74 von 74 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **70 von 70 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
