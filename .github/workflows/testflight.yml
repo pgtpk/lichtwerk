@@ -47,6 +47,8 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
           sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
 
+      # Archiviert wird unsigniert. Eine Signatur beim Archivieren bräuchte ein Entwicklungsprofil
+      # und damit ein registriertes Gerät; signiert wird deshalb erst beim Export für den App Store.
       - name: Archivieren
         run: |
           xcodebuild archive \
@@ -54,15 +56,14 @@ jobs:
             -scheme Form35 \
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/Form35.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
 
-      - name: Zu TestFlight hochladen
+      - name: Signieren und zu TestFlight hochladen
         run: |
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Form35.xcarchive" \
