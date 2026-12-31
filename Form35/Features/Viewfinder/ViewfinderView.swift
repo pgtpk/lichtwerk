@@ -27,13 +27,13 @@ struct ViewfinderView: View {
                     .fill(Color.black.opacity(dim), style: FillStyle(eoFill: true))
                 Group {
                     FrameLines(frame: frame)
-                        .stroke(LW.ivory, lineWidth: 1.5)
+                        .stroke(Palette.ivory, lineWidth: 1.5)
                     if showGrid {
                         GridLines(frame: frame)
-                            .stroke(LW.ivory.opacity(0.35), lineWidth: 0.5)
+                            .stroke(Palette.ivory.opacity(0.35), lineWidth: 0.5)
                     }
                     Rectangle()
-                        .strokeBorder(LW.ivory.opacity(0.75), lineWidth: 1)
+                        .strokeBorder(Palette.ivory.opacity(0.75), lineWidth: 1)
                         .frame(width: 44, height: 30)
                         .position(x: size.width / 2, y: size.height / 2)
                 }

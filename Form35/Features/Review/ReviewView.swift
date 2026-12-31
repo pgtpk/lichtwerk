@@ -10,7 +10,7 @@ struct ReviewView: View {
 
     var body: some View {
         ZStack {
-            LW.carbon.ignoresSafeArea()
+            Palette.carbon.ignoresSafeArea()
             VStack(spacing: Spacing.m) {
                 HStack {
                     Button("Schließen") { dismiss() }
@@ -18,7 +18,7 @@ struct ReviewView: View {
                     ShareLink(item: url) { Text("Original teilen") }
                 }
                 .font(Typography.control)
-                .foregroundStyle(LW.ivory)
+                .foregroundStyle(Palette.ivory)
                 .frame(minHeight: Spacing.touch)
 
                 Group {
@@ -29,7 +29,7 @@ struct ReviewView: View {
                     } else if failed {
                         Text("Die Aufnahme ließ sich nicht lesen. Die Originaldatei ist unverändert vorhanden.")
                             .font(Typography.value)
-                            .foregroundStyle(LW.silver)
+                            .foregroundStyle(Palette.silver)
                             .multilineTextAlignment(.center)
                     } else {
                         Color.clear
@@ -44,7 +44,7 @@ struct ReviewView: View {
                     Text(String(format: "%.1f MP", record.megapixels))
                 }
                 .font(Typography.tag)
-                .foregroundStyle(LW.silver)
+                .foregroundStyle(Palette.silver)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, Spacing.s)

@@ -8,7 +8,7 @@ Stand: Der Workflow ist geschrieben, aber noch nie gelaufen.
 
 ### 1. App in App Store Connect anlegen
 
-1. [developer.apple.com/account](https://developer.apple.com/account) → *Certificates, Identifiers & Profiles* → *Identifiers* → neue **App ID** mit einer eigenen Bundle-ID, zum Beispiel `de.deinname.lichtwerk`.
+1. [developer.apple.com/account](https://developer.apple.com/account) → *Certificates, Identifiers & Profiles* → *Identifiers* → neue **App ID** mit einer eigenen Bundle-ID, zum Beispiel `de.deinname.form35`.
 2. [appstoreconnect.apple.com](https://appstoreconnect.apple.com) → *Apps* → **Neue App**, Plattform iOS, diese Bundle-ID wählen.
 
 ### 2. API-Schlüssel erzeugen

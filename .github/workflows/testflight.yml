@@ -17,7 +17,7 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      BUNDLE_ID: ${{ vars.BUNDLE_ID || 'app.lichtwerk.camera' }}
+      BUNDLE_ID: ${{ vars.BUNDLE_ID || 'app.form35.camera' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,10 +39,10 @@ jobs:
       - name: Archivieren
         run: |
           xcodebuild archive \
-            -project Lichtwerk.xcodeproj \
-            -scheme Lichtwerk \
+            -project Form35.xcodeproj \
+            -scheme Form35 \
             -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/Lichtwerk.xcarchive" \
+            -archivePath "$RUNNER_TEMP/Form35.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
@@ -54,7 +54,7 @@ jobs:
       - name: Zu TestFlight hochladen
         run: |
           xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/Lichtwerk.xcarchive" \
+            -archivePath "$RUNNER_TEMP/Form35.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \

@@ -1,5 +1,5 @@
 import XCTest
-@testable import Lichtwerk
+@testable import Form35
 
 final class ExposureFormatTests: XCTestCase {
     func testClassicShutterSpeeds() {

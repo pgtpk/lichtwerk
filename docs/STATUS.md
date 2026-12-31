@@ -16,7 +16,7 @@ Geprüft ist damit, dass der Code baut und die Rechnungen stimmen. Ungeprüft is
 
 | Funktion | Datei | Anmerkung |
 |---|---|---|
-| Xcode-Projekt, Swift 6, iOS 18 | `Lichtwerk.xcodeproj` | Ordner werden automatisch synchronisiert |
+| Xcode-Projekt, Swift 6, iOS 18 | `Form35.xcodeproj` | Ordner werden automatisch synchronisiert |
 | Designsystem | `DesignSystem/` | acht Farben, Black body und Silver body, SF Pro mit Tabellenziffern, Abstandsraster |
 | Kameraberechtigung | `CameraModel.start()` | Ablehnung führt zu einem Hinweis mit Sprung in die Einstellungen |
 | AVFoundation-Session | `CameraSession` | Hauptkamera, Voreinstellung Foto, eigene Queue |
@@ -30,7 +30,7 @@ Geprüft ist damit, dass der Code baut und die Rechnungen stimmen. Ungeprüft is
 | Bildkontrolle | `ReviewView` | zeigt den gespeicherten Ausschnitt, teilt das Original |
 | Startseite | `CoverView` | öffnet nach 2,4 s oder beim Antippen |
 | Haptik | `Haptics` | Core Haptics für Auslöser und Rastung |
-| Tests | `LichtwerkTests/` | Geometrie, Formate, Speicherung und Wiederherstellung |
+| Tests | `Form35Tests/` | Geometrie, Formate, Speicherung und Wiederherstellung |
 
 ## Bewusst noch nicht enthalten
 

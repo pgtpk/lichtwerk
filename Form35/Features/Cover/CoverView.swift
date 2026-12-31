@@ -8,14 +8,14 @@ struct CoverView: View {
 
     var body: some View {
         ZStack {
-            LW.carbon.ignoresSafeArea()
+            Palette.carbon.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 CoverMark(progress: drawn ? 1 : 0)
                     .aspectRatio(393.0 / 470.0, contentMode: .fit)
-                Text("Lichtwerk")
+                Text("Form 35")
                     .font(Typography.wordmark)
                     .tracking(-1.8)
-                    .foregroundStyle(LW.ivory)
+                    .foregroundStyle(Palette.ivory)
                     .opacity(drawn ? 1 : 0)
                     .offset(y: drawn ? 0 : 14)
                     .padding(.horizontal, 28)
@@ -25,7 +25,7 @@ struct CoverView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Lichtwerk")
+        .accessibilityLabel("Form 35")
         .accessibilityHint("Öffnet die Kamera")
         .accessibilityAddTraits(.isButton)
         .task {
@@ -44,16 +44,16 @@ private struct CoverMark: View {
         ZStack {
             CoverShape(part: .baseline)
                 .trim(from: 0, to: progress)
-                .stroke(LW.ivory.opacity(0.16), lineWidth: 1)
+                .stroke(Palette.ivory.opacity(0.16), lineWidth: 1)
             CoverShape(part: .circle)
                 .trim(from: 0, to: progress)
-                .stroke(LW.ivory.opacity(0.38), lineWidth: 1)
+                .stroke(Palette.ivory.opacity(0.38), lineWidth: 1)
             CoverShape(part: .frame)
                 .trim(from: 0, to: progress)
-                .stroke(LW.ivory, lineWidth: 1.5)
+                .stroke(Palette.ivory, lineWidth: 1.5)
             CoverShape(part: .patch)
                 .trim(from: 0, to: progress)
-                .stroke(LW.brass, lineWidth: 1.5)
+                .stroke(Palette.brass, lineWidth: 1.5)
         }
     }
 }

@@ -1,6 +1,6 @@
 import CoreGraphics
 import XCTest
-@testable import Lichtwerk
+@testable import Form35
 
 final class ViewfinderGeometryTests: XCTestCase {
     private let normal: CGFloat = 0.75

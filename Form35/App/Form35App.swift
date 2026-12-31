@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct LichtwerkApp: App {
+struct Form35App: App {
     @State private var model = CameraModel(environment: .live())
 
     var body: some Scene {
@@ -14,7 +14,7 @@ struct LichtwerkApp: App {
 
 struct RootView: View {
     let model: CameraModel
-    @AppStorage("lichtwerk.body") private var bodyRaw = Theme.Kind.black.rawValue
+    @AppStorage("form35.body") private var bodyRaw = Theme.Kind.black.rawValue
     @State private var coverVisible = true
     @Environment(\.scenePhase) private var scenePhase
 

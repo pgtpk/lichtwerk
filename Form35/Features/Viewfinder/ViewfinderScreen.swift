@@ -144,24 +144,24 @@ struct ViewfinderScreen: View {
         switch model.phase {
         case .denied:
             VStack(spacing: Spacing.m) {
-                Text("Lichtwerk braucht Zugriff auf die Kamera.")
+                Text("Form 35 braucht Zugriff auf die Kamera.")
                     .font(Typography.value)
-                    .foregroundStyle(LW.ivory)
+                    .foregroundStyle(Palette.ivory)
                 Button("Einstellungen öffnen") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .font(Typography.control)
-                .foregroundStyle(LW.carbon)
+                .foregroundStyle(Palette.carbon)
                 .padding(.horizontal, 18)
                 .frame(minHeight: Spacing.touch)
-                .background(LW.ivory)
+                .background(Palette.ivory)
                 .clipShape(Capsule())
             }
             .padding(Spacing.l)
         case .unavailable(let message):
             Text(message)
                 .font(Typography.value)
-                .foregroundStyle(LW.ivory)
+                .foregroundStyle(Palette.ivory)
                 .multilineTextAlignment(.center)
                 .padding(Spacing.l)
         default:
@@ -196,7 +196,7 @@ struct ViewfinderScreen: View {
                 SideButton(label: fullscreen ? "Vollbild beenden" : "Vollbildsucher", action: { fullscreen.toggle() }) {
                     Image(systemName: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(fullscreen ? LW.ivory : theme.ink)
+                        .foregroundStyle(fullscreen ? Palette.ivory : theme.ink)
                 }
             }
             .padding(.horizontal, 44)
@@ -307,10 +307,10 @@ struct TagLabel: View {
     var body: some View {
         Text(text)
             .font(Typography.tag)
-            .foregroundStyle(LW.ivory)
+            .foregroundStyle(Palette.ivory)
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(LW.carbon.opacity(0.55))
+            .background(Palette.carbon.opacity(0.55))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
@@ -321,11 +321,11 @@ private struct NoticeView: View {
     var body: some View {
         Text(text)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(LW.carbon)
+            .foregroundStyle(Palette.carbon)
             .padding(.horizontal, Spacing.m)
             .padding(.vertical, Spacing.s)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LW.paper)
+            .background(Palette.paper)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityAddTraits(.updatesFrequently)
     }

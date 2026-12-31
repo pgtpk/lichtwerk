@@ -7,7 +7,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
     /// Für die Vorschau-Ebene. Konfiguriert wird nur auf `queue`.
     let session = AVCaptureSession()
 
-    private let queue = DispatchQueue(label: "lichtwerk.camera.session", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "form35.camera.session", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
     private var device: AVCaptureDevice?
     private var capabilities: CameraCapabilities?

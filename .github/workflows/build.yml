@@ -43,8 +43,8 @@ jobs:
         run: |
           set +e
           xcodebuild test \
-            -project Lichtwerk.xcodeproj \
-            -scheme Lichtwerk \
+            -project Form35.xcodeproj \
+            -scheme Form35 \
             -destination "id=$UDID" \
             CODE_SIGNING_ALLOWED=NO > build.log 2>&1
           STATUS=$?

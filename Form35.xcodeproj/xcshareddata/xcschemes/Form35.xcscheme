@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "4C5700000000000000000003"
-               BuildableName = "Lichtwerk.app"
-               BlueprintName = "Lichtwerk"
-               ReferencedContainer = "container:Lichtwerk.xcodeproj">
+               BuildableName = "Form35.app"
+               BlueprintName = "Form35"
+               ReferencedContainer = "container:Form35.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,9 +33,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "4C5700000000000000000012"
-               BuildableName = "LichtwerkTests.xctest"
-               BlueprintName = "LichtwerkTests"
-               ReferencedContainer = "container:Lichtwerk.xcodeproj">
+               BuildableName = "Form35Tests.xctest"
+               BlueprintName = "Form35Tests"
+               ReferencedContainer = "container:Form35.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -55,9 +55,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "4C5700000000000000000003"
-            BuildableName = "Lichtwerk.app"
-            BlueprintName = "Lichtwerk"
-            ReferencedContainer = "container:Lichtwerk.xcodeproj">
+            BuildableName = "Form35.app"
+            BlueprintName = "Form35"
+            ReferencedContainer = "container:Form35.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +72,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "4C5700000000000000000003"
-            BuildableName = "Lichtwerk.app"
-            BlueprintName = "Lichtwerk"
-            ReferencedContainer = "container:Lichtwerk.xcodeproj">
+            BuildableName = "Form35.app"
+            BlueprintName = "Form35"
+            ReferencedContainer = "container:Form35.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

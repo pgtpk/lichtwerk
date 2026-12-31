@@ -11,20 +11,20 @@
 			containerPortal = 4C5700000000000000000002 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 4C5700000000000000000003;
-			remoteInfo = Lichtwerk;
+			remoteInfo = Form35;
 		};
 
-		4C5700000000000000000004 /* Lichtwerk.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lichtwerk.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		4C5700000000000000000005 /* LichtwerkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LichtwerkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C5700000000000000000004 /* Form35.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Form35.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C5700000000000000000005 /* Form35Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Form35Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 
-		4C5700000000000000000006 /* Lichtwerk */ = {
+		4C5700000000000000000006 /* Form35 */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Lichtwerk;
+			path = Form35;
 			sourceTree = "<group>";
 		};
-		4C5700000000000000000007 /* LichtwerkTests */ = {
+		4C5700000000000000000007 /* Form35Tests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = LichtwerkTests;
+			path = Form35Tests;
 			sourceTree = "<group>";
 		};
 
@@ -46,8 +46,8 @@
 		4C570000000000000000000A = {
 			isa = PBXGroup;
 			children = (
-				4C5700000000000000000006 /* Lichtwerk */,
-				4C5700000000000000000007 /* LichtwerkTests */,
+				4C5700000000000000000006 /* Form35 */,
+				4C5700000000000000000007 /* Form35Tests */,
 				4C570000000000000000000B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -55,14 +55,14 @@
 		4C570000000000000000000B /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				4C5700000000000000000004 /* Lichtwerk.app */,
-				4C5700000000000000000005 /* LichtwerkTests.xctest */,
+				4C5700000000000000000004 /* Form35.app */,
+				4C5700000000000000000005 /* Form35Tests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
 
-		4C5700000000000000000003 /* Lichtwerk */ = {
+		4C5700000000000000000003 /* Form35 */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4C570000000000000000000E;
 			buildPhases = (
@@ -75,16 +75,16 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				4C5700000000000000000006 /* Lichtwerk */,
+				4C5700000000000000000006 /* Form35 */,
 			);
-			name = Lichtwerk;
+			name = Form35;
 			packageProductDependencies = (
 			);
-			productName = Lichtwerk;
+			productName = Form35;
 			productReference = 4C5700000000000000000004;
 			productType = "com.apple.product-type.application";
 		};
-		4C5700000000000000000012 /* LichtwerkTests */ = {
+		4C5700000000000000000012 /* Form35Tests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4C5700000000000000000013;
 			buildPhases = (
@@ -98,12 +98,12 @@
 				4C570000000000000000000F /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				4C5700000000000000000007 /* LichtwerkTests */,
+				4C5700000000000000000007 /* Form35Tests */,
 			);
-			name = LichtwerkTests;
+			name = Form35Tests;
 			packageProductDependencies = (
 			);
-			productName = LichtwerkTests;
+			productName = Form35Tests;
 			productReference = 4C5700000000000000000005;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
@@ -124,7 +124,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 4C5700000000000000000014 /* Build configuration list for PBXProject "Lichtwerk" */;
+			buildConfigurationList = 4C5700000000000000000014 /* Build configuration list for PBXProject "Form35" */;
 			developmentRegion = de;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -138,8 +138,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				4C5700000000000000000003 /* Lichtwerk */,
-				4C5700000000000000000012 /* LichtwerkTests */,
+				4C5700000000000000000003 /* Form35 */,
+				4C5700000000000000000012 /* Form35Tests */,
 			);
 		};
 
@@ -175,7 +175,7 @@
 
 		4C570000000000000000000F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 4C5700000000000000000003 /* Lichtwerk */;
+			target = 4C5700000000000000000003 /* Form35 */;
 			targetProxy = 4C5700000000000000000001 /* PBXContainerItemProxy */;
 		};
 
@@ -229,16 +229,16 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Lichtwerk;
+				INFOPLIST_KEY_CFBundleDisplayName = "Form 35";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Lichtwerk zeigt das Livebild im Sucher und nimmt Fotos auf.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Form 35 zeigt das Livebild im Sucher und nimmt Fotos auf.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.lichtwerk.camera;
+				PRODUCT_BUNDLE_IDENTIFIER = app.form35.camera;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -255,16 +255,16 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Lichtwerk;
+				INFOPLIST_KEY_CFBundleDisplayName = "Form 35";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Lichtwerk zeigt das Livebild im Sucher und nimmt Fotos auf.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Form 35 zeigt das Livebild im Sucher und nimmt Fotos auf.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.lichtwerk.camera;
+				PRODUCT_BUNDLE_IDENTIFIER = app.form35.camera;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -280,11 +280,11 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.lichtwerk.cameraTests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.form35.cameraTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = 1;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lichtwerk.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Lichtwerk";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Form35.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Form35";
 			};
 			name = Debug;
 		};
@@ -297,16 +297,16 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.lichtwerk.cameraTests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.form35.cameraTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = 1;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lichtwerk.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Lichtwerk";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Form35.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Form35";
 			};
 			name = Release;
 		};
 
-		4C5700000000000000000014 /* Build configuration list for PBXProject "Lichtwerk" */ = {
+		4C5700000000000000000014 /* Build configuration list for PBXProject "Form35" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				4C5700000000000000000015 /* Debug */,
@@ -315,7 +315,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		4C570000000000000000000E /* Build configuration list for PBXNativeTarget "Lichtwerk" */ = {
+		4C570000000000000000000E /* Build configuration list for PBXNativeTarget "Form35" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				4C5700000000000000000017 /* Debug */,
@@ -324,7 +324,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		4C5700000000000000000013 /* Build configuration list for PBXNativeTarget "LichtwerkTests" */ = {
+		4C5700000000000000000013 /* Build configuration list for PBXNativeTarget "Form35Tests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				4C5700000000000000000019 /* Debug */,

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Die acht Projektfarben. Andere Farben kommen in der App nicht vor.
-enum LW {
+enum Palette {
     static let carbon = Color(hex: 0x101110)
     static let graphite = Color(hex: 0x202120)
     static let gunmetal = Color(hex: 0x383A38)
@@ -42,17 +42,17 @@ struct Theme: Equatable, Sendable {
     let fill: Color
 
     static let black = Theme(
-        body: LW.carbon, panel: LW.graphite, ink: LW.ivory, dim: LW.silver,
-        line: LW.ivory.opacity(0.14), fill: LW.ivory.opacity(0.07)
+        body: Palette.carbon, panel: Palette.graphite, ink: Palette.ivory, dim: Palette.silver,
+        line: Palette.ivory.opacity(0.14), fill: Palette.ivory.opacity(0.07)
     )
     static let silver = Theme(
-        body: Color(hex: 0xC9CAC5), panel: Color(hex: 0xBABBB6), ink: LW.carbon, dim: Color(hex: 0x4C4E4C),
-        line: LW.carbon.opacity(0.2), fill: LW.carbon.opacity(0.07)
+        body: Color(hex: 0xC9CAC5), panel: Color(hex: 0xBABBB6), ink: Palette.carbon, dim: Color(hex: 0x4C4E4C),
+        line: Palette.carbon.opacity(0.2), fill: Palette.carbon.opacity(0.07)
     )
     /// Über dem Livebild gilt immer helle Schrift.
     static let overImage = Theme(
-        body: LW.carbon, panel: LW.graphite, ink: LW.ivory, dim: LW.ivory.opacity(0.66),
-        line: LW.ivory.opacity(0.3), fill: LW.ivory.opacity(0.12)
+        body: Palette.carbon, panel: Palette.graphite, ink: Palette.ivory, dim: Palette.ivory.opacity(0.66),
+        line: Palette.ivory.opacity(0.3), fill: Palette.ivory.opacity(0.12)
     )
 }
 

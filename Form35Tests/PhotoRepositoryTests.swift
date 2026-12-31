@@ -1,11 +1,11 @@
 import XCTest
-@testable import Lichtwerk
+@testable import Form35
 
 final class PhotoRepositoryTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("lichtwerk-tests-" + UUID().uuidString, isDirectory: true)
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("form35-tests-" + UUID().uuidString, isDirectory: true)
     }
 
     override func tearDownWithError() throws {

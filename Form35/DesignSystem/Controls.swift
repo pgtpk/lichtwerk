@@ -90,7 +90,7 @@ struct MeterView: View {
             }
             let clamped = min(max(offset, -span / 2), span / 2)
             let needle = CGRect(x: x(clamped) - 1, y: 0, width: 2, height: size.height)
-            context.fill(Path(roundedRect: needle, cornerRadius: 1), with: .color(abs(offset) > span / 2 ? LW.signalRed : theme.ink))
+            context.fill(Path(roundedRect: needle, cornerRadius: 1), with: .color(abs(offset) > span / 2 ? Palette.signalRed : theme.ink))
         }
         .frame(width: 72, height: 12)
         .animation(Motion.quick, value: offset)
@@ -189,7 +189,7 @@ struct Dial: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(LW.brass)
+                .fill(Palette.brass)
                 .frame(width: 2, height: 10)
         }
     }

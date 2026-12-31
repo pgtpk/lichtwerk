@@ -31,7 +31,7 @@ struct FileStorage: Sendable {
     /// Ablage im Dokumentenordner der App.
     static func appDefault() throws -> FileStorage {
         let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        return try FileStorage(root: documents.appendingPathComponent("Lichtwerk", isDirectory: true))
+        return try FileStorage(root: documents.appendingPathComponent("Form35", isDirectory: true))
     }
 
     var availableBytes: Int64? {
