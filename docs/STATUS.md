@@ -5,12 +5,12 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **54 von 54 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen |
+| Unit-Tests | **74 von 74 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
 
-Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit echter Kamera läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht.
+Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit echter Kamera läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht, Langzeitbelichtung, Fokus auf einen Punkt.
 
 ## Bedienung
 
@@ -19,15 +19,18 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur mit e
 | **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
 | **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Seitlich wischen wechselt das Objektiv. Unten: Licht, Brennweiten, gleichzeitige Aufnahme; Archiv, Auslöser, Kamerawechsel. Nach oben wischen öffnet die Technik |
 | **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
-| **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. Rückgängig, Wiederholen, Rezepte |
-| **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Export, Darkroom, Herz. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
+| **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
+| **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Papierkorb, Export, Darkroom, Herz. Löschen fragt nach und entfernt Original und Entwicklung endgültig. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
 
 ## Kamera
 
 | Funktion | Anmerkung |
 |---|---|
 | Belichtungsmodi Auto, Zeit, Manuell, Classic | Zeitvorwahl kennt iOS nicht; die App führt die ISO der Messung nach |
-| Manueller Fokus, Peaking, Zebra, Raster | im Technik-Panel |
+| **Manueller Fokus** | Schalter MF im Technik-Panel. Danach stellt ein Tipp in den Sucher auf diesen Punkt scharf und hält die Schärfe; ein Lineal im Sucher verstellt sie von Hand. Die Stellung bleibt auch nach einer Pause der Kamera |
+| **Blende** | ƒ1.4 bis ƒ16 am Einstellrad. Wirkt auf das Objektivprofil: Abgeblendet gehen Vignette, Überstrahlung, Randunschärfe und Farbsäume zurück, der Mikrokontrast steigt. Wird je Aufnahme gespeichert |
+| **Zeiten bis 10 s** | Zeiten länger als 1/15 s wirken erst beim Auslösen; der Sucher läuft bis dahin unverändert. Was länger ist als die längste Einzelbelichtung des Sensors, entsteht aus mehreren Aufnahmen hintereinander, gemittelt in linearem Licht |
+| Peaking, Zebra, Raster | im Technik-Panel |
 | **Dauerlicht** | Tippen schaltet ein und aus, langes Drücken wechselt zwischen 25, 50 und 100 Prozent. Nur an der Rückkamera |
 | **Frontkamera** | Taste rechts neben dem Auslöser. Der Sucher ist gespiegelt, das gespeicherte Bild nicht |
 | **Gleichzeitige Aufnahme** | Beide Kameras lösen zusammen aus; es entstehen zwei Aufnahmen mit aufeinanderfolgenden Nummern. Braucht eine Mehrkamera-Session; kann das Gerät sie nicht tragen, meldet die App das und bleibt bei einer Kamera |
@@ -44,6 +47,8 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 
 ## Grenzen, die das Gerät setzt
 
+- **Blende.** Die Blende des iPhones ist fest. Die Einstellung ändert, wie das Objektivprofil zeichnet, nicht die Schärfentiefe und nicht die Lichtmenge.
+- **Langzeitbelichtung.** Zwischen den Einzelbildern liegt eine kurze Pause; schnelle Lichtspuren können gestrichelt wirken. Das Ergebnis hat höchstens 4032 Pixel an der langen Seite und ist eine errechnete Datei, kein einzelnes Original der Kamera. Am Tag ist das Bild schnell zu hell, weil die ISO nicht beliebig sinken kann; die App meldet, um wie viel.
 - **Lichtkegel.** Die öffentliche Schnittstelle erlaubt nur die Helligkeit des Lichts, nicht die Breite des Kegels. „Partiell“ heißt hier deshalb: gedimmt.
 - **Weitwinkel füllt den Bildschirm nicht.** Bei 28 und 35 mm ist der Ausschnitt breiter, als der Sensor bei voller Bildschirmhöhe liefern kann. Über und unter dem Bild bleibt es dann schwarz; ab 50 mm reicht das Livebild bis an die Ränder.
 - **Gleichzeitige Aufnahme löst geringer auf.** Im Mehrkamera-Betrieb gibt das Gerät kleinere Fotos frei als mit einer Kamera allein. Wie groß genau, zeigt die Megapixel-Angabe im Sucher.
@@ -60,11 +65,16 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 7. Licht: ein, aus, drei Helligkeiten per langem Druck.
 8. Frontkamera: Bild aufrecht, Sucher gespiegelt, Aufnahme im Archiv richtig herum?
 9. Gleichzeitige Aufnahme: Entstehen zwei Aufnahmen? Welche Megapixel-Zahl zeigt der Sucher?
-10. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
+10. Löschen im Archiv: Rückfrage, danach die Nachbaraufnahme.
+11. MF: Tipp auf ein nahes Objekt, dann auf den Hintergrund. Bleibt die Schärfe stehen, wenn Du die Kamera schwenkst? Folgt das Lineal?
+12. Modus Zeit, 10 s vom Stativ oder aufgelegt, nachts: Zählt die Anzeige die Einzelbilder, entsteht ein Bild, verwischt Bewegung?
+13. Blende ƒ1.4 gegen ƒ8 mit LUMINOUS 50: Unterschied an den Bildrändern sichtbar?
+14. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
-- Frontkamera und Mehrkamera-Session sind nie auf einem Gerät gelaufen. Hier ist der erste Fehler am wahrscheinlichsten.
+- Frontkamera, Mehrkamera-Session und Langzeitbelichtung sind nie auf einem Gerät gelaufen. Hier ist der erste Fehler am wahrscheinlichsten.
+- Der Tipp in den Sucher hat zwei Bedeutungen: mit MF stellt er scharf, ohne MF blendet er die Anzeigen aus.
 - Wisch im Sucher (Objektiv), Wisch nach oben (Technik) und Tipp (Anzeigen ausblenden) teilen sich dieselbe Fläche.
 - Das Archiv lädt je Seite ein Bild mit 2400 Pixeln; bei vielen Aufnahmen ist der Speicherbedarf zu beobachten.
 - Die Farbabstimmung der Filme stammt aus dem Browser-Entwurf und braucht Nacharbeit an echten Motiven.
