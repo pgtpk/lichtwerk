@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Technische Einstellungen: Belichtungsmodus, Zeit, ISO und Korrektur am Einstellrad, Fokus, Sucherhilfen.
+/// Technische Einstellungen: Belichtungsmodus, Zeit, ISO und Korrektur am Einstellrad, Fokus, Licht, Sucherhilfen.
 /// Alle Werte sind auf die Grenzen begrenzt, die das Gerät meldet.
 struct TechnicalPanel: View {
     @Binding var showGrid: Bool
@@ -69,13 +69,24 @@ struct TechnicalPanel: View {
                 }
             }
 
+            if model.capabilities?.hasTorch == true {
+                labelled("Licht") {
+                    Segmented(
+                        options: TorchLevel.allCases, title: { $0.title },
+                        selection: Binding(get: { model.torch }, set: { model.setTorch($0) })
+                    )
+                }
+            }
+
             labelled("Abdunklung") {
                 Slider(value: $dim, in: 0...0.85)
                     .tint(theme.ink)
                     .accessibilityLabel("Abdunklung außerhalb des Rahmens")
             }
 
-            Segmented(options: Theme.Kind.allCases, title: { $0.title }, selection: $bodyKind)
+            labelled("Gehäuse") {
+                Segmented(options: Theme.Kind.allCases, title: { $0.title }, selection: $bodyKind)
+            }
 
             Spacer(minLength: 0)
         }

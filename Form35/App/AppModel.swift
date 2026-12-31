@@ -6,14 +6,13 @@ import Observation
 @Observable
 final class AppModel {
     enum Tab: String, CaseIterable, Identifiable, Sendable {
-        case camera, films, darkroom, archive
+        case camera, darkroom, archive
 
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .camera: "Camera"
-            case .films: "Films"
             case .darkroom: "Darkroom"
             case .archive: "Archive"
             }
@@ -24,12 +23,16 @@ final class AppModel {
     static let isRunningTests = NSClassFromString("XCTestCase") != nil
 
     var tab: Tab = .camera
-    /// Vollbildsucher; blendet die Leiste aus.
-    var fullscreen = false
+    /// Das Filmmenü, das von rechts hereinfährt.
+    var filmDrawerOpen = false
     /// Aufnahme, die die Dunkelkammer zeigt.
     var darkroomShotID: UUID?
-    /// Aufnahme, die das Archiv in der Einzelansicht zeigt.
+    /// Aufnahme, die das Archiv zeigt. `nil` heißt: die zuletzt aufgenommene.
     var archiveShotID: UUID?
+    /// Kachelansicht statt Einzelbild.
+    var archiveGrid = false
+    /// Im Archiv blendet ein Tipp auf das Bild alle Bedienelemente aus.
+    var chromeHidden = false
 
     let camera: CameraModel
     let library: Library
@@ -74,12 +77,19 @@ final class AppModel {
 
     func openInDarkroom(_ shot: ShotRecord) {
         darkroomShotID = shot.id
-        archiveShotID = nil
+        chromeHidden = false
         tab = .darkroom
     }
 
-    func openInArchive(_ shot: ShotRecord) {
-        archiveShotID = shot.id
+    func openInArchive(_ shot: ShotRecord?) {
+        archiveShotID = shot?.id
+        archiveGrid = false
+        chromeHidden = false
         tab = .archive
+    }
+
+    func show(_ tab: Tab) {
+        chromeHidden = false
+        self.tab = tab
     }
 }

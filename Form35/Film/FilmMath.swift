@@ -48,11 +48,14 @@ struct RenderView: Equatable, Sendable {
     }
 
     /// Sucher: Die Quelle ist das ganze Sensorbild, die Ausgabe zeigt Rahmen und Kontext.
-    static func preview(geometry: ViewfinderGeometry, sourceSize: CGSize, outputSize: CGSize, dim: Double, peaking: Bool, zebra: Bool) -> RenderView {
+    /// `viewport` ist die von Bedienelementen freie Fläche, normiert auf die Ausgabe.
+    static func preview(geometry: ViewfinderGeometry, viewport: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
+                        sourceSize: CGSize, outputSize: CGSize, dim: Double, peaking: Bool, zebra: Bool) -> RenderView {
         let aspect = outputSize.width / max(outputSize.height, 1)
+        let layout = geometry.fullBleed(viewAspect: aspect, viewport: viewport)
         return RenderView(
-            srcRect: geometry.visibleSensorRect(viewAspect: aspect),
-            frame: geometry.frameInView(viewAspect: aspect),
+            srcRect: layout.visible,
+            frame: layout.frame,
             outputSize: outputSize,
             frameSourcePixels: Double(geometry.frameInSensor.width * sourceSize.width),
             dim: dim,

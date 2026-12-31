@@ -3,16 +3,20 @@ import ImageIO
 
 /// Besitzt die AVCaptureSession. Jeder veränderliche Zustand wird ausschließlich auf `queue` angefasst;
 /// deshalb ist die Klasse `@unchecked Sendable`. Die Oberfläche spricht sie nur über ihre Methoden an.
+///
+/// Für eine Kamera arbeitet eine gewöhnliche Session mit der Voreinstellung Foto.
+/// Sollen Rück- und Frontkamera gleichzeitig auslösen, wird eine Mehrkamera-Session aufgebaut.
 final class CameraSession: NSObject, @unchecked Sendable {
-    let session = AVCaptureSession()
-
     private let queue = DispatchQueue(label: "form35.camera.session", qos: .userInitiated)
     private let videoQueue = DispatchQueue(label: "form35.camera.video", qos: .userInteractive)
-    private let photoOutput = AVCapturePhotoOutput()
-    private let videoOutput = AVCaptureVideoDataOutput()
     private let renderer: FilmRenderer?
+
+    private var session = AVCaptureSession()
+    private var photoOutput = AVCapturePhotoOutput()
+    private var secondaryPhotoOutput: AVCapturePhotoOutput?
     private var frameTap: FrameTap?
     private var device: AVCaptureDevice?
+    private var torchDevice: AVCaptureDevice?
     private var capabilities: CameraCapabilities?
     private var inFlight: [Int64: PhotoCaptureProcessor] = [:]
 
@@ -37,12 +41,12 @@ final class CameraSession: NSObject, @unchecked Sendable {
         handler?(event)
     }
 
-    /// Richtet die Session beim ersten Aufruf ein und startet sie.
-    func start() async throws -> CameraCapabilities {
+    /// Richtet die Session für `setup` ein, falls sie noch anders eingerichtet ist, und startet sie.
+    func start(_ setup: CameraSetup) async throws -> CameraCapabilities {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    let capabilities = try self.configureIfNeeded()
+                    let capabilities = try self.configure(setup)
                     if !self.session.isRunning { self.session.startRunning() }
                     continuation.resume(returning: capabilities)
                 } catch {
@@ -76,11 +80,11 @@ final class CameraSession: NSObject, @unchecked Sendable {
         }
     }
 
-    // MARK: - Belichtung und Fokus
+    // MARK: - Belichtung, Fokus, Licht
 
-    private func configureDevice(_ body: @escaping @Sendable (AVCaptureDevice) -> Void) {
+    private func configureDevice(torch: Bool = false, _ body: @escaping @Sendable (AVCaptureDevice) -> Void) {
         queue.async {
-            guard let device = self.device else { return }
+            guard let device = torch ? self.torchDevice : self.device else { return }
             do {
                 try device.lockForConfiguration()
                 body(device)
@@ -136,101 +140,239 @@ final class CameraSession: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Dauerlicht mit einstellbarer Helligkeit. Das Licht gehört zur Rückkamera.
+    func setTorch(_ level: TorchLevel) {
+        configureDevice(torch: true) { device in
+            guard device.hasTorch, device.isTorchAvailable else { return }
+            if level == .off {
+                device.torchMode = .off
+            } else {
+                try? device.setTorchModeOn(level: min(level.rawValue, AVCaptureDevice.maxAvailableTorchLevel))
+            }
+        }
+    }
+
     // MARK: - Aufnahme
 
-    /// Nimmt ein Foto in der größten Auflösung des aktiven Formats auf.
-    func capturePhoto() async throws -> CapturedPhoto {
+    /// Löst aus. Bei gleichzeitiger Aufnahme liefert das Ergebnis zwei Fotos: zuerst die Kamera des Suchers.
+    /// Scheitert nur die zweite Kamera, kommt das erste Foto trotzdem zurück.
+    func capturePhotos() async throws -> [CapturedPhoto] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                guard self.session.isRunning, self.capabilities != nil else {
+                guard self.session.isRunning, let capabilities = self.capabilities else {
                     continuation.resume(throwing: CameraError.notRunning)
                     return
                 }
-                let useHEVC = self.photoOutput.availablePhotoCodecTypes.contains(.hevc)
-                let settings = useHEVC
-                    ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-                    : AVCapturePhotoSettings()
-                settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
-                settings.photoQualityPrioritization = self.photoOutput.maxPhotoQualityPrioritization
-                let id = settings.uniqueID
-                let processor = PhotoCaptureProcessor(fileExtension: useHEVC ? "heic" : "jpg") { result in
-                    self.queue.async { self.inFlight[id] = nil }
-                    continuation.resume(with: result)
+                var outputs: [(AVCapturePhotoOutput, CameraPosition)] = [(self.photoOutput, capabilities.setup.position)]
+                if let secondary = self.secondaryPhotoOutput {
+                    outputs.append((secondary, capabilities.setup.position.other))
                 }
-                self.inFlight[id] = processor
-                self.photoOutput.capturePhoto(with: settings, delegate: processor)
+                let collector = Collector(count: outputs.count)
+                for (index, entry) in outputs.enumerated() {
+                    let (output, position) = entry
+                    let useHEVC = output.availablePhotoCodecTypes.contains(.hevc)
+                    let settings = useHEVC
+                        ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+                        : AVCapturePhotoSettings()
+                    settings.maxPhotoDimensions = output.maxPhotoDimensions
+                    settings.photoQualityPrioritization = output.maxPhotoQualityPrioritization
+                    let id = settings.uniqueID
+                    let processor = PhotoCaptureProcessor(fileExtension: useHEVC ? "heic" : "jpg", camera: position) { result in
+                        self.queue.async {
+                            self.inFlight[id] = nil
+                            collector.results[index] = result
+                            collector.remaining -= 1
+                            guard collector.remaining == 0 else { return }
+                            switch collector.results[0] {
+                            case .success(let primary):
+                                var photos = [primary]
+                                for case .success(let extra)? in collector.results.dropFirst() { photos.append(extra) }
+                                continuation.resume(returning: photos)
+                            case .failure(let error):
+                                continuation.resume(throwing: error)
+                            case nil:
+                                continuation.resume(throwing: CameraError.noPhotoData)
+                            }
+                        }
+                    }
+                    self.inFlight[id] = processor
+                    output.capturePhoto(with: settings, delegate: processor)
+                }
             }
+        }
+    }
+
+    /// Sammelt die Ergebnisse einer Auslösung. Wird nur auf `queue` angefasst.
+    private final class Collector: @unchecked Sendable {
+        var results: [Result<CapturedPhoto, Error>?]
+        var remaining: Int
+
+        init(count: Int) {
+            results = Array(repeating: nil, count: count)
+            remaining = count
         }
     }
 
     // MARK: - Einrichtung (nur auf `queue`)
 
-    private func configureIfNeeded() throws -> CameraCapabilities {
-        if let capabilities { return capabilities }
+    private static func camera(_ position: CameraPosition) -> AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .back ? .back : .front)
+    }
 
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-            throw CameraError.noCamera
-        }
-        let input = try AVCaptureDeviceInput(device: device)
+    private func configure(_ setup: CameraSetup) throws -> CameraCapabilities {
+        if let capabilities, capabilities.setup == setup { return capabilities }
 
-        session.beginConfiguration()
-        defer { session.commitConfiguration() }
-        session.sessionPreset = .photo
-        guard session.canAddInput(input), session.canAddOutput(photoOutput) else {
-            throw CameraError.cannotConfigure
-        }
-        session.addInput(input)
-        session.addOutput(photoOutput)
+        if session.isRunning { session.stopRunning() }
+        renderer?.clearPreview()
+        capabilities = nil
 
-        // Livebild für den Metal-Sucher. Späte Bilder werden verworfen, damit sich nichts staut.
-        if let renderer, session.canAddOutput(videoOutput) {
+        guard let primary = Self.camera(setup.position) else { throw CameraError.noCamera }
+        let newSession: AVCaptureSession = setup.dual ? AVCaptureMultiCamSession() : AVCaptureSession()
+        let photo = AVCapturePhotoOutput()
+        let video = AVCaptureVideoDataOutput()
+        var secondaryPhoto: AVCapturePhotoOutput?
+        var secondary: AVCaptureDevice?
+
+        if let renderer {
             let tap = FrameTap(renderer: renderer)
             frameTap = tap
-            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-            videoOutput.alwaysDiscardsLateVideoFrames = true
-            videoOutput.setSampleBufferDelegate(tap, queue: videoQueue)
-            session.addOutput(videoOutput)
+            video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            // Späte Bilder werden verworfen, damit sich nichts staut.
+            video.alwaysDiscardsLateVideoFrames = true
+            video.setSampleBufferDelegate(tap, queue: videoQueue)
         }
-        for output in [photoOutput, videoOutput] as [AVCaptureOutput] {
-            if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
+
+        newSession.beginConfiguration()
+        do {
+            if setup.dual {
+                guard AVCaptureMultiCamSession.isMultiCamSupported, let other = Self.camera(setup.position.other) else {
+                    throw CameraError.dualUnavailable
+                }
+                try Self.selectMultiCamFormat(primary)
+                try Self.selectMultiCamFormat(other)
+                let primaryInput = try AVCaptureDeviceInput(device: primary)
+                let otherInput = try AVCaptureDeviceInput(device: other)
+                let extraPhoto = AVCapturePhotoOutput()
+                guard newSession.canAddInput(primaryInput), newSession.canAddInput(otherInput) else {
+                    throw CameraError.dualUnavailable
+                }
+                newSession.addInputWithNoConnections(primaryInput)
+                newSession.addInputWithNoConnections(otherInput)
+                var outputs: [AVCaptureOutput] = [photo, extraPhoto]
+                if renderer != nil { outputs.append(video) }
+                for output in outputs {
+                    guard newSession.canAddOutput(output) else { throw CameraError.dualUnavailable }
+                    newSession.addOutputWithNoConnections(output)
+                }
+                guard let primaryPort = primaryInput.ports(for: .video, sourceDeviceType: primary.deviceType, sourceDevicePosition: primary.position).first,
+                      let otherPort = otherInput.ports(for: .video, sourceDeviceType: other.deviceType, sourceDevicePosition: other.position).first
+                else { throw CameraError.dualUnavailable }
+                var links: [(AVCaptureInput.Port, AVCaptureOutput)] = [(primaryPort, photo), (otherPort, extraPhoto)]
+                if renderer != nil { links.append((primaryPort, video)) }
+                for (port, output) in links {
+                    let connection = AVCaptureConnection(inputPorts: [port], output: output)
+                    guard newSession.canAddConnection(connection) else { throw CameraError.dualUnavailable }
+                    newSession.addConnection(connection)
+                }
+                secondaryPhoto = extraPhoto
+                secondary = other
+            } else {
+                let input = try AVCaptureDeviceInput(device: primary)
+                newSession.sessionPreset = .photo
+                guard newSession.canAddInput(input), newSession.canAddOutput(photo) else {
+                    throw CameraError.cannotConfigure
+                }
+                newSession.addInput(input)
+                newSession.addOutput(photo)
+                if renderer != nil, newSession.canAddOutput(video) { newSession.addOutput(video) }
+            }
+        } catch {
+            newSession.commitConfiguration()
+            throw error
+        }
+
+        // Hochformat für alle Ausgänge; der Sucher der Frontkamera ist gespiegelt, das Foto nicht.
+        let allOutputs: [AVCaptureOutput?] = [photo, video, secondaryPhoto]
+        for output in allOutputs.compactMap({ $0 }) {
+            guard let connection = output.connection(with: .video) else { continue }
+            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+            if output === video, connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = setup.position == .front
             }
         }
+        Self.useLargestPhotoDimensions(photo, device: primary)
+        if let secondaryPhoto, let secondary { Self.useLargestPhotoDimensions(secondaryPhoto, device: secondary) }
+        let controlsAdded = addCameraControls(to: newSession)
+        newSession.commitConfiguration()
 
-        let format = device.activeFormat
-        let largest = format.supportedMaxPhotoDimensions.max { lhs, rhs in
-            Int(lhs.width) * Int(lhs.height) < Int(rhs.width) * Int(rhs.height)
+        // Die Mehrkamera-Session meldet, ob das Gerät die Last tragen kann.
+        if let multi = newSession as? AVCaptureMultiCamSession, multi.hardwareCost > 1 {
+            throw CameraError.dualUnavailable
         }
-        if let largest { photoOutput.maxPhotoDimensions = largest }
-        photoOutput.maxPhotoQualityPrioritization = .quality
 
-        let controlsAdded = addCameraControls()
-
-        let dimensions = photoOutput.maxPhotoDimensions
+        let format = primary.activeFormat
+        let dimensions = photo.maxPhotoDimensions
         let minDuration = format.minExposureDuration.seconds
         let maxDuration = format.maxExposureDuration.seconds
+        let torch = setup.position == .back ? primary : nil
         let result = CameraCapabilities(
-            deviceName: device.localizedName,
-            baseFocalLength: CameraCapabilities.equivalentFocalLength(
-                horizontalFieldOfViewDegrees: Double(format.videoFieldOfView)
-            ),
+            deviceName: primary.localizedName,
+            setup: setup,
+            baseFocalLength: CameraCapabilities.equivalentFocalLength(horizontalFieldOfViewDegrees: Double(format.videoFieldOfView)),
             maxPhotoWidth: Int(dimensions.width),
             maxPhotoHeight: Int(dimensions.height),
             isoRange: format.minISO...max(format.minISO, format.maxISO),
             exposureDurationRange: minDuration...max(minDuration, maxDuration),
-            biasRange: device.minExposureTargetBias...max(device.minExposureTargetBias, device.maxExposureTargetBias),
-            supportsHEVC: photoOutput.availablePhotoCodecTypes.contains(.hevc),
-            supportsCustomExposure: device.isExposureModeSupported(.custom),
-            supportsManualFocus: device.isLockingFocusWithCustomLensPositionSupported,
-            supportsCameraControl: controlsAdded
+            biasRange: primary.minExposureTargetBias...max(primary.minExposureTargetBias, primary.maxExposureTargetBias),
+            supportsHEVC: photo.availablePhotoCodecTypes.contains(.hevc),
+            supportsCustomExposure: primary.isExposureModeSupported(.custom),
+            supportsManualFocus: primary.isLockingFocusWithCustomLensPositionSupported,
+            supportsCameraControl: controlsAdded,
+            hasTorch: torch?.hasTorch ?? false,
+            supportsDualCapture: AVCaptureMultiCamSession.isMultiCamSupported,
+            secondaryBaseFocalLength: secondary.map {
+                CameraCapabilities.equivalentFocalLength(horizontalFieldOfViewDegrees: Double($0.activeFormat.videoFieldOfView))
+            }
         )
-        self.device = device
-        self.capabilities = result
+        session = newSession
+        photoOutput = photo
+        secondaryPhotoOutput = secondaryPhoto
+        device = primary
+        torchDevice = torch
+        capabilities = result
         return result
     }
 
+    private static func useLargestPhotoDimensions(_ output: AVCapturePhotoOutput, device: AVCaptureDevice) {
+        let largest = device.activeFormat.supportedMaxPhotoDimensions.max { lhs, rhs in
+            Int(lhs.width) * Int(lhs.height) < Int(rhs.width) * Int(rhs.height)
+        }
+        if let largest { output.maxPhotoDimensions = largest }
+        output.maxPhotoQualityPrioritization = .quality
+    }
+
+    /// Wählt für den Mehrkamera-Betrieb das Format mit den größten Fotos, bevorzugt im Verhältnis 4:3.
+    private static func selectMultiCamFormat(_ device: AVCaptureDevice) throws {
+        func photoArea(_ format: AVCaptureDevice.Format) -> Int {
+            format.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
+        }
+        func isFourByThree(_ format: AVCaptureDevice.Format) -> Bool {
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return size.height > 0 && abs(Double(size.width) / Double(size.height) - 4.0 / 3.0) < 0.02
+        }
+        let candidates = device.formats.filter(\.isMultiCamSupported)
+        let preferred = candidates.filter(isFourByThree)
+        guard let best = (preferred.isEmpty ? candidates : preferred).max(by: { photoArea($0) < photoArea($1) }) else {
+            throw CameraError.dualUnavailable
+        }
+        try device.lockForConfiguration()
+        device.activeFormat = best
+        device.unlockForConfiguration()
+    }
+
     /// Brennweite und Belichtungskorrektur über Camera Control, sofern das Gerät es anbietet.
-    private func addCameraControls() -> Bool {
+    private func addCameraControls(to session: AVCaptureSession) -> Bool {
         guard session.supportsControls else { return false }
         let focal = AVCaptureIndexPicker(
             "Brennweite",
@@ -279,11 +421,13 @@ private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 /// Sammelt die Rückmeldungen einer einzelnen Aufnahme und meldet genau einmal das Ergebnis.
 private final class PhotoCaptureProcessor: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     private let fileExtension: String
+    private let camera: CameraPosition
     private let completion: @Sendable (Result<CapturedPhoto, Error>) -> Void
     private var result: Result<CapturedPhoto, Error>?
 
-    init(fileExtension: String, completion: @escaping @Sendable (Result<CapturedPhoto, Error>) -> Void) {
+    init(fileExtension: String, camera: CameraPosition, completion: @escaping @Sendable (Result<CapturedPhoto, Error>) -> Void) {
         self.fileExtension = fileExtension
+        self.camera = camera
         self.completion = completion
     }
 
@@ -306,7 +450,8 @@ private final class PhotoCaptureProcessor: NSObject, AVCapturePhotoCaptureDelega
             pixelHeight: Int(dimensions.height),
             iso: iso,
             exposureTime: exposureTime,
-            fileExtension: fileExtension
+            fileExtension: fileExtension,
+            camera: camera
         ))
     }
 

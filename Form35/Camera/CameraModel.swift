@@ -44,6 +44,10 @@ final class CameraModel {
     private(set) var isoIndex = 0
     private(set) var manualFocus = false
     private(set) var lensPosition: Float = 0.5
+    private(set) var setup = CameraSetup()
+    private(set) var torch = TorchLevel.off
+    /// Helligkeit, mit der das Licht beim nächsten Einschalten leuchtet.
+    private(set) var torchPreference = TorchLevel.full
     var dialParameter: DialParameter = .bias
     var focal: FocalLength = .f50
     /// Kurze Meldung für die Oberfläche; verschwindet von selbst.
@@ -67,7 +71,7 @@ final class CameraModel {
 
     var geometry: ViewfinderGeometry {
         ViewfinderGeometry(
-            sensorAspect: 3.0 / 4.0,
+            sensorAspect: CGFloat(capabilities?.sensorAspect ?? 0.75),
             baseFocalLength: CGFloat(capabilities?.baseFocalLength ?? 26),
             focalLength: CGFloat(focal.rawValue)
         )
@@ -99,20 +103,72 @@ final class CameraModel {
             return
         }
 
+        await run(setup)
+    }
+
+    /// Startet die Session mit der gewünschten Kamera. Scheitert die gleichzeitige Aufnahme, läuft die einzelne Kamera weiter.
+    private func run(_ wanted: CameraSetup) async {
         phase = .starting
         do {
-            let caps = try await session.start()
+            let caps = try await session.start(wanted)
             capabilities = caps
-            if shutterIndex == 0, isoIndex == 0 {
-                shutterIndex = nearestIndex(in: caps.shutterSteps, to: 1.0 / 125)
-                isoIndex = nearestIndex(in: caps.isoSteps.map(Double.init), to: 400)
-            }
+            setup = wanted
+            shutterIndex = nearestIndex(in: caps.shutterSteps, to: 1.0 / 125)
+            isoIndex = nearestIndex(in: caps.isoSteps.map(Double.init), to: 400)
             phase = .running
             applyExposure()
+            session.setTorch(caps.hasTorch ? torch : .off)
+            if !caps.hasTorch { torch = .off }
             startPolling()
+        } catch CameraError.dualUnavailable where wanted.dual {
+            notice = CameraError.dualUnavailable.errorDescription
+            await run(CameraSetup(position: wanted.position, dual: false))
         } catch {
             phase = .unavailable((error as? LocalizedError)?.errorDescription ?? "Die Kamera ließ sich nicht starten.")
         }
+    }
+
+    // MARK: - Kamerawahl
+
+    /// Wechselt zwischen Rück- und Frontkamera.
+    func flip() async {
+        await change(CameraSetup(position: setup.position.other, dual: setup.dual))
+    }
+
+    /// Schaltet die gleichzeitige Aufnahme mit beiden Kameras ein oder aus.
+    func toggleDual() async {
+        await change(CameraSetup(position: setup.position, dual: !setup.dual))
+    }
+
+    private func change(_ wanted: CameraSetup) async {
+        guard phase == .running, !isCapturing else { return }
+        pollTask?.cancel()
+        // Belichtung und Fokus gehören zur Kamera; nach dem Wechsel gilt wieder die Automatik.
+        mode = .auto
+        dialParameter = .bias
+        manualFocus = false
+        exposureBias = 0
+        focal = .f50
+        await run(wanted)
+        haptics.detent()
+    }
+
+    // MARK: - Licht
+
+    /// Schaltet das Dauerlicht ein oder aus.
+    func toggleTorch() {
+        setTorch(torch == .off ? torchPreference : .off)
+    }
+
+    func setTorch(_ level: TorchLevel) {
+        guard capabilities?.hasTorch == true else {
+            notice = "Das Licht gibt es nur an der Rückkamera."
+            return
+        }
+        torch = level
+        if level != .off { torchPreference = level }
+        session.setTorch(level)
+        haptics.detent()
     }
 
     func suspend() {
@@ -268,33 +324,47 @@ final class CameraModel {
             try repository.ensureFreeSpace()
             guard let slot = await library.nextFrame() else { return }
             haptics.shutter()
-            let frame = geometry.frameInSensor
-            let photo = try await session.capturePhoto()
-            let id = UUID()
-            let record = ShotRecord(
-                id: id,
-                capturedAt: Date(),
-                originalFile: id.uuidString + "." + photo.fileExtension,
-                crop: CropRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
-                focalLength: focal.rawValue,
-                baseFocalLength: capabilities.baseFocalLength,
-                iso: photo.iso,
-                exposureTime: photo.exposureTime,
-                exposureBias: exposureBias,
-                pixelWidth: min(photo.pixelWidth, photo.pixelHeight),
-                pixelHeight: max(photo.pixelWidth, photo.pixelHeight),
-                rollID: slot.roll.id,
-                frameNumber: slot.number,
-                filmID: library.film.id,
-                lensID: library.lens.id,
-                seed: UInt32.random(in: 1...16_000_000),
-                settings: DevelopmentSettings(filter: library.effectiveFilter)
-            )
-            // Erst wenn Original und Metadaten sicher auf dem Speicher liegen, zählt die Aufnahme.
-            try await repository.save(original: photo.data, record: record)
-            library.add(record)
-            if let length = slot.roll.length, slot.number == length {
-                library.notice = "Letzte Aufnahme belichtet. Die Rolle kann entwickelt werden."
+            let primaryFrame = geometry.frameInSensor
+            let photos = try await session.capturePhotos()
+            let pairID: UUID? = photos.count > 1 ? UUID() : nil
+            for (index, photo) in photos.enumerated() {
+                let width = min(photo.pixelWidth, photo.pixelHeight)
+                let height = max(photo.pixelWidth, photo.pixelHeight)
+                // Die zweite Kamera einer gleichzeitigen Aufnahme speichert ihren vollen Kleinbildausschnitt.
+                let secondaryFocal = capabilities.secondaryBaseFocalLength ?? capabilities.baseFocalLength
+                let frame = index == 0 ? primaryFrame : ViewfinderGeometry(
+                    sensorAspect: CGFloat(width) / CGFloat(max(height, 1)),
+                    baseFocalLength: CGFloat(secondaryFocal),
+                    focalLength: CGFloat(secondaryFocal)
+                ).frameInSensor
+                let id = UUID()
+                let record = ShotRecord(
+                    id: id,
+                    capturedAt: Date(),
+                    originalFile: id.uuidString + "." + photo.fileExtension,
+                    crop: CropRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
+                    focalLength: index == 0 ? focal.rawValue : Int(secondaryFocal.rounded()),
+                    baseFocalLength: index == 0 ? capabilities.baseFocalLength : secondaryFocal,
+                    iso: photo.iso,
+                    exposureTime: photo.exposureTime,
+                    exposureBias: index == 0 ? exposureBias : 0,
+                    pixelWidth: width,
+                    pixelHeight: height,
+                    rollID: slot.roll.id,
+                    frameNumber: slot.number + index,
+                    filmID: library.film.id,
+                    lensID: library.lens.id,
+                    seed: UInt32.random(in: 1...16_000_000),
+                    settings: DevelopmentSettings(filter: library.effectiveFilter),
+                    camera: photo.camera,
+                    pairID: pairID
+                )
+                // Erst wenn Original und Metadaten sicher auf dem Speicher liegen, zählt die Aufnahme.
+                try await repository.save(original: photo.data, record: record)
+                library.add(record)
+            }
+            if setup.dual, photos.count < 2 {
+                notice = "Die zweite Kamera hat kein Bild geliefert. Die erste Aufnahme ist gesichert."
             }
         } catch {
             notice = (error as? LocalizedError)?.errorDescription ?? "Die Aufnahme ist fehlgeschlagen. Bitte erneut auslösen."

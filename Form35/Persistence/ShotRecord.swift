@@ -38,6 +38,10 @@ struct ShotRecord: Codable, Hashable, Identifiable, Sendable {
     var seed: UInt32 = 0
     var settings = DevelopmentSettings.neutral
     var favorite = false
+    /// Mit welcher Kamera aufgenommen wurde.
+    var camera = CameraPosition.back
+    /// Verbindet die beiden Bilder einer gleichzeitigen Aufnahme mit Rück- und Frontkamera.
+    var pairID: UUID?
 
     /// Auflösung des Ausschnitts in Megapixeln.
     var megapixels: Double {
@@ -73,6 +77,8 @@ extension ShotRecord {
         seed = try c.decodeIfPresent(UInt32.self, forKey: .seed) ?? UInt32(truncatingIfNeeded: id.hashValue)
         settings = try c.decodeIfPresent(DevelopmentSettings.self, forKey: .settings) ?? .neutral
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        camera = try c.decodeIfPresent(CameraPosition.self, forKey: .camera) ?? .back
+        pairID = try c.decodeIfPresent(UUID.self, forKey: .pairID)
     }
 }
 
@@ -90,8 +96,8 @@ enum RollMode: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Eine Filmrolle. Im Modus Digital gibt es eine fortlaufende Rolle ohne Ende;
-/// Analog und Purist legen Film und Länge fest und werden gemeinsam entwickelt.
+/// Eine Filmrolle. Die App führt eine fortlaufende Rolle; die Modi Analog und Purist
+/// gibt es nicht mehr, sie bleiben nur lesbar, damit ältere Daten nicht verloren gehen.
 struct Roll: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var number: Int
@@ -105,28 +111,4 @@ struct Roll: Codable, Hashable, Identifiable, Sendable {
     var developedAt: Date?
 
     var isDeveloped: Bool { mode == .digital || developedAt != nil }
-}
-
-/// Zählwerk und Regeln der Filmrollen, ohne Ablage und ohne Oberfläche.
-enum RollLogic {
-    static func isFull(_ roll: Roll, exposed: Int) -> Bool {
-        guard let length = roll.length else { return false }
-        return exposed >= length
-    }
-
-    static func nextFrameNumber(exposed: Int) -> Int { exposed + 1 }
-
-    static func counterText(_ roll: Roll?, exposed: Int) -> String {
-        guard let roll, let length = roll.length else { return String(format: "%03d", exposed) }
-        return String(format: "%02d / %d", exposed, length)
-    }
-
-    /// Im laufenden Analog- oder Purist-Film bleibt der Film fest.
-    static func canChangeFilm(active: Roll?) -> Bool { active == nil }
-
-    /// Im Purist-Modus bleibt auch das Objektiv fest.
-    static func canChangeLens(active: Roll?) -> Bool { active?.mode != .purist }
-
-    /// Bildkontrolle gibt es bei Purist erst nach der Entwicklung.
-    static func canReview(active: Roll?) -> Bool { active?.mode != .purist }
 }

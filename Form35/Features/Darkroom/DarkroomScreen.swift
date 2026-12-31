@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Darkroom: nichtdestruktive Entwicklung einer Aufnahme. Jede Änderung ist ein Parameter;
-/// das Original bleibt unberührt, und dieselben Werte ergeben wieder dasselbe Bild.
+/// Darkroom: nichtdestruktive Entwicklung. Das Bild steht groß; darunter ein einziger Wert zur Zeit,
+/// eingestellt an einem Lineal. Jede Änderung ist ein Parameter, das Original bleibt unberührt.
 struct DarkroomScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @Environment(\.safeInsets) private var insets
 
     @State private var shot: ShotRecord?
     @State private var session: Developer.Session?
@@ -12,9 +13,25 @@ struct DarkroomScreen: View {
     @State private var history: [DevelopmentSettings] = []
     @State private var position = 0
     @State private var showBefore = false
+    @State private var tool = Tool.adjustment(.exposure)
     @State private var recipeName = ""
 
     private var library: Library { app.library }
+
+    /// Was unter dem Bild eingestellt wird.
+    private enum Tool: Hashable {
+        case adjustment(Adjustment)
+        case filter
+        case recipes
+
+        var title: String {
+            switch self {
+            case .adjustment(let adjustment): adjustment.title
+            case .filter: "Filter"
+            case .recipes: "Rezepte"
+            }
+        }
+    }
 
     private struct RenderKey: Hashable {
         var shot: UUID?
@@ -25,199 +42,271 @@ struct DarkroomScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Color.clear.frame(height: insets.top + MenuBar.height + Spacing.xs)
             if let shot {
-                preview(shot)
-                toolbar
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(Adjustment.allCases.filter { $0.appliesToMonochrome || !library.profiles.film(shot.filmID).isMonochrome }) { adjustment in
-                            row(adjustment, shot: shot)
-                        }
-                        if library.profiles.film(shot.filmID).isMonochrome {
-                            SectionLabel(text: "Monochrome filter").padding(.top, 8)
-                            ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
-                                change { $0.filter = filter }
-                                commit()
-                            }
-                        }
-                        recipes(shot)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 44)
-                }
-                .scrollIndicators(.hidden)
+                picture(shot)
+                bench(shot)
+                    .padding(.bottom, insets.bottom)
             } else {
-                Text("Noch keine entwickelte Aufnahme.")
+                Text("Noch keine Aufnahme.")
                     .font(Typography.value)
                     .foregroundStyle(theme.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(theme.body)
         .task(id: app.darkroomShotID) { await open() }
         .task(id: RenderKey(shot: shot?.id, session: session?.shotID, settings: shot?.settings, before: showBefore)) {
             await render()
         }
     }
 
-    // MARK: - Bild und Leiste
+    // MARK: - Bild
 
-    private func preview(_ shot: ShotRecord) -> some View {
-        ZStack(alignment: .topLeading) {
+    private func picture(_ shot: ShotRecord) -> some View {
+        ZStack {
             Color.black
             if let image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.vertical, Spacing.s)
+                    .transition(.opacity)
             }
-            TagLabel(text: title(shot))
-                .padding(Spacing.s)
+            VStack {
+                HStack {
+                    TagLabel(text: showBefore ? "Original" : title(shot))
+                    Spacer()
+                }
+                Spacer()
+            }
+            .padding(Spacing.s)
         }
-        .frame(height: 320)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        // Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme.
+        .onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged: { pressing in
+            showBefore = pressing
+        })
+        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+            let dx = value.translation.width
+            guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+            step(dx < 0 ? 1 : -1)
+        })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Aufnahme \(shot.frameNumber), \(library.profiles.film(shot.filmID).name)")
+        .accessibilityHint("Gedrückt halten zeigt das Original. Seitlich wischen wechselt die Aufnahme.")
     }
 
     private func title(_ shot: ShotRecord) -> String {
-        let roll = library.roll(for: shot)
-        return String(format: "%03d · %02d · ", roll?.number ?? 0, shot.frameNumber) + library.profiles.film(shot.filmID).name
+        String(format: "%03d · ", shot.frameNumber) + library.profiles.film(shot.filmID).name
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 2) {
-            barButton("‹", label: "Vorherige Aufnahme") { step(-1) }
-            barButton("Undo", enabled: position > 0) { travel(-1) }
-            barButton("Redo", enabled: position < history.count - 1) { travel(1) }
-            Text("Vorher")
-                .font(Typography.control)
-                .foregroundStyle(theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(showBefore ? theme.fill : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { _ in if !showBefore { showBefore = true } }
-                    .onEnded { _ in showBefore = false })
-                .accessibilityLabel("Vorher. Gedrückt halten zeigt das Original.")
-                .accessibilityAddTraits(.isButton)
-            barButton("Reset") {
-                change { $0 = DevelopmentSettings(filter: $0.filter) }
-                commit()
-            }
-            barButton("›", label: "Nächste Aufnahme") { step(1) }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-    }
+    // MARK: - Werkbank
 
-    private func barButton(_ title: String, label: String? = nil, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Typography.control)
-                .foregroundStyle(theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.3)
-        .accessibilityLabel(label ?? title)
-    }
-
-    // MARK: - Regler
-
-    private func row(_ adjustment: Adjustment, shot: ShotRecord) -> some View {
-        let value = adjustment.value(in: shot.settings)
-        return VStack(spacing: 0) {
-            HStack {
-                Text(adjustment.title)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.ink)
+    private func bench(_ shot: ShotRecord) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                iconButton("arrow.uturn.backward", label: "Rückgängig", enabled: position > 0) { travel(-1) }
+                iconButton("arrow.uturn.forward", label: "Wiederholen", enabled: position < history.count - 1) { travel(1) }
                 Spacer()
-                Text(String(format: "%.2f", value))
-                    .font(Typography.tag)
+                iconButton("arrow.counterclockwise", label: "Alles zurücksetzen", enabled: shot.settings != DevelopmentSettings(filter: shot.settings.filter)) {
+                    change { $0 = DevelopmentSettings(filter: $0.filter) }
+                    commit()
+                }
+            }
+            .padding(.horizontal, Spacing.s)
+            .overlay { readout(shot) }
+            .frame(height: 64)
+
+            Group {
+                switch tool {
+                case .adjustment(let adjustment):
+                    Ruler(
+                        value: adjustment.value(in: shot.settings), range: adjustment.range,
+                        step: adjustment.step, neutral: adjustment.neutralValue,
+                        onChange: { value in
+                            change { adjustment.set(value, in: &$0) }
+                            app.camera.haptics.detent()
+                        },
+                        onEnd: commit
+                    )
+                    .accessibilityLabel(adjustment.title)
+                case .filter:
+                    ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
+                        change { $0.filter = filter }
+                        commit()
+                    }
+                    .padding(.horizontal, 20)
+                case .recipes:
+                    recipes(shot)
+                }
+            }
+            .frame(height: 64)
+
+            toolStrip(shot)
+        }
+        .background(theme.panel)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+    }
+
+    /// Name und Wert des gewählten Reglers, groß in der Mitte. Doppeltipp setzt ihn zurück.
+    @ViewBuilder
+    private func readout(_ shot: ShotRecord) -> some View {
+        if case .adjustment(let adjustment) = tool {
+            let value = adjustment.value(in: shot.settings)
+            VStack(spacing: 2) {
+                Text(valueText(value, adjustment: adjustment))
+                    .font(.system(size: 30, weight: .light).monospacedDigit())
+                    .foregroundStyle(value == adjustment.neutralValue ? theme.dim : theme.ink)
+                    .contentTransition(.numericText())
+                Text(adjustment.title)
+                    .font(Typography.label)
                     .foregroundStyle(theme.dim)
             }
-            HStack(spacing: 10) {
-                Slider(
-                    value: Binding(get: { value }, set: { new in change { adjustment.set(new, in: &$0) } }),
-                    in: adjustment.range, step: adjustment.step,
-                    onEditingChanged: { editing in if !editing { commit() } }
-                )
-                .tint(theme.ink)
-                .accessibilityLabel(adjustment.title)
-                Button {
-                    change { adjustment.set(adjustment.neutralValue, in: &$0) }
-                    commit()
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.dim)
-                        .frame(width: 40, height: 40)
-                        .background(theme.fill)
-                        .clipShape(Circle())
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel("\(adjustment.title) zurücksetzen")
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                change { adjustment.set(adjustment.neutralValue, in: &$0) }
+                commit()
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(adjustment.title) \(valueText(value, adjustment: adjustment))")
+            .accessibilityHint("Doppeltipp setzt den Wert zurück")
+        } else {
+            Text(tool.title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(theme.ink)
+        }
+    }
+
+    private func valueText(_ value: Double, adjustment: Adjustment) -> String {
+        switch adjustment {
+        case .grain, .halation, .saturation:
+            String(format: "%.0f %%", value * 100)
+        default:
+            abs(value) < 0.005 ? "0.00" : String(format: "%+.2f", value)
+        }
+    }
+
+    private func tools(for shot: ShotRecord) -> [Tool] {
+        let mono = library.profiles.film(shot.filmID).isMonochrome
+        var list = Adjustment.allCases.filter { $0.appliesToMonochrome || !mono }.map(Tool.adjustment)
+        if mono { list.append(.filter) }
+        list.append(.recipes)
+        return list
+    }
+
+    private func toolStrip(_ shot: ShotRecord) -> some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(tools(for: shot), id: \.self) { entry in
+                        let selected = entry == tool
+                        let changed = isChanged(entry, shot: shot)
+                        Button {
+                            withAnimation(Motion.quick) {
+                                tool = entry
+                                reader.scrollTo(entry, anchor: .center)
+                            }
+                        } label: {
+                            VStack(spacing: 5) {
+                                Text(entry.title)
+                                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? theme.ink : theme.dim)
+                                Circle()
+                                    .fill(changed ? Palette.brass : .clear)
+                                    .frame(width: 4, height: 4)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(entry)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityValue(changed ? "verändert" : "")
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+        .frame(height: 52)
+        .overlay(alignment: .top) {
+            Rectangle().fill(theme.line).frame(height: 1)
+        }
+    }
+
+    private func isChanged(_ entry: Tool, shot: ShotRecord) -> Bool {
+        switch entry {
+        case .adjustment(let adjustment): adjustment.value(in: shot.settings) != adjustment.neutralValue
+        case .filter: shot.settings.filter != .neutral
+        case .recipes: false
         }
     }
 
     private func recipes(_ shot: ShotRecord) -> some View {
-        VStack(spacing: 10) {
-            SectionLabel(text: "Rezepte").padding(.top, 12)
-            HStack(spacing: 8) {
-                TextField("Name des Rezepts", text: $recipeName)
-                    .font(.system(size: 14))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.xs) {
+                HStack(spacing: 0) {
+                    TextField("Neues Rezept", text: $recipeName)
+                        .font(.system(size: 14))
+                        .foregroundStyle(theme.ink)
+                        .submitLabel(.done)
+                        .frame(width: 130)
+                        .padding(.leading, 14)
+                    Button {
+                        let name = recipeName
+                        recipeName = ""
+                        Task {
+                            await library.saveRecipe(name: name, settings: shot.settings)
+                            library.notice = "Rezept gesichert."
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.ink)
+                            .frame(width: Spacing.touch, height: 38)
+                    }
+                    .accessibilityLabel("Aktuelle Entwicklung als Rezept sichern")
+                }
+                .background(theme.fill)
+                .clipShape(Capsule())
+
+                ForEach(library.recipes) { recipe in
+                    Button(recipe.name) {
+                        change { $0 = recipe.settings }
+                        commit()
+                    }
+                    .font(Typography.control)
                     .foregroundStyle(theme.ink)
                     .padding(.horizontal, 14)
-                    .frame(height: 46)
+                    .frame(height: 38)
                     .background(theme.fill)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Button("Sichern") {
-                    let name = recipeName
-                    recipeName = ""
-                    Task {
-                        await library.saveRecipe(name: name, settings: shot.settings)
-                        library.notice = "Rezept gesichert."
-                    }
-                }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(theme.body)
-                .padding(.horizontal, 18)
-                .frame(height: 46)
-                .background(theme.ink)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            if !library.recipes.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.xs) {
-                        ForEach(library.recipes) { recipe in
-                            Button(recipe.name) {
-                                change { $0 = recipe.settings }
-                                commit()
-                            }
-                            .font(Typography.control)
-                            .foregroundStyle(theme.ink)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 38)
-                            .background(theme.fill)
-                            .clipShape(Capsule())
-                        }
-                    }
+                    .clipShape(Capsule())
                 }
             }
-            WideButton(title: "Auf ganze Rolle übertragen", prominent: false) {
-                Task {
-                    let count = await library.apply(shot.settings, toRollOf: shot)
-                    library.notice = "Auf \(count) Aufnahmen übertragen. Die Originale bleiben unverändert."
-                }
-            }
+            .padding(.horizontal, 20)
         }
+    }
+
+    private func iconButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(theme.ink)
+                .frame(width: Spacing.touch, height: Spacing.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.28)
+        .accessibilityLabel(label)
     }
 
     // MARK: - Ablauf
 
     private func open() async {
-        let shots = library.developedShots
+        let shots = library.shots
         let target = shots.first { $0.id == app.darkroomShotID } ?? shots.last
         guard let target else {
             shot = nil
@@ -230,7 +319,8 @@ struct DarkroomScreen: View {
         shot = target
         history = [target.settings]
         position = 0
-        session = await app.developer?.makeSession(for: target, maxLongSide: 1400)
+        if !tools(for: target).contains(tool) { tool = .adjustment(.exposure) }
+        session = await app.developer?.makeSession(for: target, maxLongSide: 1600)
     }
 
     private func render() async {
@@ -265,8 +355,65 @@ struct DarkroomScreen: View {
     }
 
     private func step(_ delta: Int) {
-        let shots = library.developedShots
+        let shots = library.shots
         guard !shots.isEmpty, let index = shots.firstIndex(where: { $0.id == shot?.id }) else { return }
-        app.darkroomShotID = shots[(index + delta + shots.count) % shots.count].id
+        withAnimation(Motion.fade) {
+            app.darkroomShotID = shots[(index + delta + shots.count) % shots.count].id
+        }
+    }
+}
+
+/// Ein Lineal als Regler: seitlich ziehen, der Wert unter der Marke gilt. Jede Teilung ist ein Schritt.
+struct Ruler: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let neutral: Double
+    let onChange: (Double) -> Void
+    let onEnd: () -> Void
+
+    @Environment(\.theme) private var theme
+    @State private var start: Double?
+    private let spacing: CGFloat = 11
+
+    var body: some View {
+        Canvas { context, size in
+            let centre = size.width / 2
+            let current = Int((value / step).rounded())
+            let reach = Int(size.width / spacing / 2) + 2
+            for index in (current - reach)...(current + reach) {
+                let tick = Double(index) * step
+                guard tick >= range.lowerBound - step / 2, tick <= range.upperBound + step / 2 else { continue }
+                let x = centre + CGFloat((tick - value) / step) * spacing
+                let isNeutral = abs(tick - neutral) < step / 2
+                let major = isNeutral || index % 5 == 0
+                let height: CGFloat = isNeutral ? 26 : (major ? 18 : 10)
+                let fade = 1 - min(abs(x - centre) / centre, 1) * 0.75
+                let rect = CGRect(x: x - 0.5, y: size.height - 12 - height, width: 1, height: height)
+                context.fill(Path(rect), with: .color((isNeutral ? Palette.brass : (major ? theme.ink : theme.dim)).opacity(fade)))
+            }
+            let marker = CGRect(x: centre - 1, y: size.height - 46, width: 2, height: 38)
+            context.fill(Path(roundedRect: marker, cornerRadius: 1), with: .color(theme.ink))
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 1)
+            .onChanged { gesture in
+                let origin = start ?? value
+                if start == nil { start = value }
+                let raw = origin - Double(gesture.translation.width / spacing) * step
+                let snapped = min(max((raw / step).rounded() * step, range.lowerBound), range.upperBound)
+                if abs(snapped - value) > step / 4 { onChange(snapped) }
+            }
+            .onEnded { _ in
+                start = nil
+                onEnd()
+            })
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue(String(format: "%.2f", value))
+        .accessibilityAdjustableAction { direction in
+            let next = value + (direction == .increment ? step : -step)
+            onChange(min(max(next, range.lowerBound), range.upperBound))
+            onEnd()
+        }
     }
 }

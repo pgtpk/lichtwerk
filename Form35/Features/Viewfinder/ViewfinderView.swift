@@ -8,13 +8,15 @@ struct PreviewState: Equatable {
     var lens: LensProfile
     var filter: ColorFilter
     var geometry: ViewfinderGeometry
+    /// Die von Bedienelementen freie Fläche, normiert auf die Ansicht. Der Rahmen liegt darin.
+    var viewport: CGRect
     var dim: Double
     var peaking: Bool
     var zebra: Bool
 }
 
-/// Der Messsucher: Livebild mit Filmsimulation, darüber Leuchtrahmen, Raster und Messfeld.
-/// Die Geometrie kommt vollständig aus `ViewfinderGeometry`; Shader und Rahmen benutzen dieselben Werte.
+/// Der Messsucher: Livebild mit Filmsimulation über die ganze Fläche, darüber Leuchtrahmen, Raster und Messfeld.
+/// Shader und Rahmen bekommen ihre Lage aus derselben Rechnung in `ViewfinderGeometry`.
 struct ViewfinderView: View {
     let renderer: FilmRenderer?
     let isLive: Bool
@@ -27,7 +29,7 @@ struct ViewfinderView: View {
         GeometryReader { proxy in
             let size = proxy.size
             let aspect = size.width / max(size.height, 1)
-            let frame = state.geometry.frameInView(viewAspect: aspect).scaled(to: size)
+            let frame = state.geometry.fullBleed(viewAspect: aspect, viewport: state.viewport).frame.scaled(to: size)
             ZStack {
                 Color.black
                 if let renderer, isLive {
@@ -43,16 +45,15 @@ struct ViewfinderView: View {
                     Rectangle()
                         .strokeBorder(Palette.ivory.opacity(0.75), lineWidth: 1)
                         .frame(width: 44, height: 30)
-                        .position(x: size.width / 2, y: size.height / 2)
+                        .position(x: frame.midX, y: frame.midY)
                 }
                 .opacity(showOverlays ? 1 : 0)
                 .allowsHitTesting(false)
             }
         }
-        .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sucher")
-        .accessibilityHint("Antippen blendet die Anzeigen aus oder ein")
+        .accessibilityHint("Antippen blendet die Anzeigen aus oder ein. Seitlich wischen wechselt das Objektiv.")
     }
 }
 
@@ -106,7 +107,7 @@ struct MetalPreview: UIViewRepresentable {
             let state = state
             renderer.renderPreview(drawable: drawable, descriptor: descriptor) { source, output in
                 let renderView = RenderView.preview(
-                    geometry: state.geometry, sourceSize: source, outputSize: output,
+                    geometry: state.geometry, viewport: state.viewport, sourceSize: source, outputSize: output,
                     dim: state.dim, peaking: state.peaking, zebra: state.zebra
                 )
                 // Fester Seed: Das Korn im Sucher steht still und flackert nicht.

@@ -13,33 +13,6 @@ private func makeShot(roll: UUID? = nil, frame: Int = 1, film: String = "mono400
     )
 }
 
-final class RollLogicTests: XCTestCase {
-    func testCounterAndFullness() {
-        let analog = Roll(number: 2, mode: .analog, filmID: "mono400", length: 12, createdAt: Date())
-        XCTAssertEqual(RollLogic.counterText(analog, exposed: 7), "07 / 12")
-        XCTAssertFalse(RollLogic.isFull(analog, exposed: 11))
-        XCTAssertTrue(RollLogic.isFull(analog, exposed: 12))
-        XCTAssertEqual(RollLogic.nextFrameNumber(exposed: 7), 8)
-
-        let digital = Roll(number: 1, mode: .digital, createdAt: Date())
-        XCTAssertFalse(RollLogic.isFull(digital, exposed: 10_000))
-        XCTAssertEqual(RollLogic.counterText(nil, exposed: 12), "012")
-        XCTAssertTrue(digital.isDeveloped)
-        XCTAssertFalse(analog.isDeveloped)
-    }
-
-    func testLocksOfAnalogAndPurist() {
-        let analog = Roll(number: 2, mode: .analog, filmID: "mono400", length: 36, createdAt: Date())
-        let purist = Roll(number: 3, mode: .purist, filmID: "mono400", lensID: "classic50", length: 36, createdAt: Date())
-        XCTAssertTrue(RollLogic.canChangeFilm(active: nil))
-        XCTAssertFalse(RollLogic.canChangeFilm(active: analog))
-        XCTAssertTrue(RollLogic.canChangeLens(active: analog))
-        XCTAssertFalse(RollLogic.canChangeLens(active: purist))
-        XCTAssertTrue(RollLogic.canReview(active: analog))
-        XCTAssertFalse(RollLogic.canReview(active: purist))
-    }
-}
-
 final class RecordCompatibilityTests: XCTestCase {
     func testRecordOfTheFirstStageStillLoads() throws {
         let json = """
@@ -55,6 +28,8 @@ final class RecordCompatibilityTests: XCTestCase {
         XCTAssertEqual(record.settings, .neutral)
         XCTAssertEqual(record.filmID, "color400")
         XCTAssertFalse(record.favorite)
+        XCTAssertEqual(record.camera, .back)
+        XCTAssertNil(record.pairID)
     }
 
     func testFilmValuesSurviveARoundTrip() throws {
@@ -62,6 +37,8 @@ final class RecordCompatibilityTests: XCTestCase {
         shot.settings.grade = 0.8
         shot.settings.filter = .red
         shot.favorite = true
+        shot.camera = .front
+        shot.pairID = UUID()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
@@ -92,58 +69,58 @@ final class LibraryTests: XCTestCase {
         return (Library(profiles: ProfileLibrary.load(), repository: repository, defaults: defaults), repository)
     }
 
-    func testAnalogRollLocksFilmCountsFramesAndDevelops() async throws {
-        let (library, repository) = try makeLibrary()
-        await library.load()
-        library.selectFilm("mono100")
-        library.pendingMode = .analog
-        library.pendingLength = 12
-        await library.loadFilm()
-
-        let roll = try XCTUnwrap(library.activeRoll)
-        XCTAssertEqual(library.film.id, "mono100")
-        library.selectFilm("gold200")
-        XCTAssertEqual(library.film.id, "mono100", "Der eingelegte Film bleibt fest")
-
-        for expected in 1...12 {
-            let pending = await library.nextFrame()
-            let slot = try XCTUnwrap(pending)
-            XCTAssertEqual(slot.number, expected)
-            let shot = makeShot(roll: slot.roll.id, frame: slot.number, film: "mono100")
-            try await repository.save(original: Data([1]), record: shot)
-            library.add(shot)
-        }
-        let full = await library.nextFrame()
-        XCTAssertNil(full, "Eine volle Rolle nimmt keine Aufnahme mehr an")
-        XCTAssertTrue(library.developedShots.isEmpty, "Vor der Entwicklung ist nichts zu sehen")
-
-        await library.develop(roll)
-        XCTAssertNil(library.activeRoll)
-        XCTAssertEqual(library.developedShots.count, 12)
-    }
-
-    func testUnfinishedRollSurvivesARestart() async throws {
+    func testFramesAreNumberedContinuouslyAcrossRestarts() async throws {
         let (first, repository) = try makeLibrary()
         await first.load()
-        first.pendingMode = .purist
-        first.pendingLength = 24
-        await first.loadFilm()
-        let pending = await first.nextFrame()
-        let slot = try XCTUnwrap(pending)
-        let shot = makeShot(roll: slot.roll.id, frame: slot.number)
-        try await repository.save(original: Data([1]), record: shot)
-        first.add(shot)
+        for expected in 1...3 {
+            let pending = await first.nextFrame()
+            let slot = try XCTUnwrap(pending)
+            XCTAssertEqual(slot.number, expected)
+            let shot = makeShot(roll: slot.roll.id, frame: slot.number)
+            try await repository.save(original: Data([1]), record: shot)
+            first.add(shot)
+        }
+        XCTAssertEqual(first.counterText, "003")
 
         // Neustart: neue Bibliothek über denselben Dateien.
         let (second, _) = try makeLibrary()
         await second.load()
-        let roll = try XCTUnwrap(second.activeRoll)
-        XCTAssertEqual(roll.mode, .purist)
-        XCTAssertEqual(second.exposedCount(roll), 1)
-        XCTAssertEqual(second.counterText, "01 / 24")
+        XCTAssertEqual(second.shots.count, 3)
+        XCTAssertEqual(second.rolls.count, 1)
         let following = await second.nextFrame()
         let next = try XCTUnwrap(following)
-        XCTAssertEqual(next.number, 2)
+        XCTAssertEqual(next.number, 4)
+    }
+
+    func testRollsOfTheFormerModesBecomeVisible() async throws {
+        // Eine unentwickelte Purist-Rolle aus der Zeit der Modi darf keine Aufnahme verbergen.
+        let (_, repository) = try makeLibrary()
+        let old = Roll(number: 1, mode: .purist, filmID: "mono400", lensID: "classic50", length: 24, createdAt: Date())
+        try await repository.save(old)
+        try await repository.save(original: Data([1]), record: makeShot(roll: old.id, frame: 1))
+
+        let (library, _) = try makeLibrary()
+        await library.load()
+        XCTAssertEqual(library.shots.count, 1)
+        XCTAssertTrue(library.rolls.allSatisfy(\.isDeveloped))
+        let reloaded = await repository.loadRolls()
+        XCTAssertTrue(reloaded.allSatisfy(\.isDeveloped))
+    }
+
+    func testFilmAndLensAreFreeToChange() async throws {
+        let (library, _) = try makeLibrary()
+        library.selectFilm("gold200")
+        XCTAssertEqual(library.film.id, "gold200")
+        XCTAssertEqual(library.effectiveFilter, .neutral, "Farbfilter wirken nur bei Schwarz-Weiß")
+
+        let lenses = library.profiles.lenses.map(\.id)
+        library.selectLens(lenses[0])
+        library.cycleLens(by: -1)
+        XCTAssertEqual(library.lens.id, lenses.last, "Vor dem ersten Objektiv kommt das letzte")
+        library.cycleLens(by: 1)
+        XCTAssertEqual(library.lens.id, lenses[0])
+        for _ in lenses.indices { library.cycleLens(by: 1) }
+        XCTAssertEqual(library.lens.id, lenses[0], "Einmal rundherum")
     }
 
     func testEditingChangesOnlyTheRecordNeverTheOriginal() async throws {
@@ -159,8 +136,6 @@ final class LibraryTests: XCTestCase {
         shot.settings.exposure = 0.7
         shot.settings.grain = 1.6
         await library.update(shot)
-        let count = await library.apply(shot.settings, toRollOf: shot)
-        XCTAssertEqual(count, 1)
 
         XCTAssertEqual(try Data(contentsOf: repository.originalURL(for: shot)), original)
         let reloaded = await repository.loadAll()
@@ -173,9 +148,9 @@ final class LibraryTests: XCTestCase {
         try await repository.save(original: Data([1]), record: makeShot(roll: nil, frame: 0))
         let (library, _) = try makeLibrary()
         await library.load()
-        XCTAssertEqual(library.developedShots.count, 1)
-        XCTAssertEqual(library.developedShots.first?.frameNumber, 1)
-        XCTAssertNotNil(library.developedShots.first?.rollID)
+        XCTAssertEqual(library.shots.count, 1)
+        XCTAssertEqual(library.shots.first?.frameNumber, 1)
+        XCTAssertNotNil(library.shots.first?.rollID)
     }
 
     func testRecipesPersist() async throws {

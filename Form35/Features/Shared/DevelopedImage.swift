@@ -130,3 +130,86 @@ struct ChipPicker<Value: Hashable & Identifiable>: View {
         }
     }
 }
+
+/// Ein Bild zum Zoomen: zwei Finger vergrößern, Doppeltipp springt zwischen ganzem Bild und Detail.
+/// Ein einfacher Tipp wird nach außen gemeldet.
+struct ZoomableImage: UIViewRepresentable {
+    let image: CGImage
+    var onTap: () -> Void
+    var onZoomChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onZoomChange: onZoomChange)
+    }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scroll = UIScrollView()
+        scroll.delegate = context.coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 8
+        scroll.bouncesZoom = true
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.backgroundColor = .black
+
+        let imageView = context.coordinator.imageView
+        imageView.contentMode = .scaleAspectFit
+        imageView.frame = scroll.bounds
+        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        imageView.isAccessibilityElement = true
+        imageView.accessibilityLabel = "Aufnahme"
+        scroll.addSubview(imageView)
+
+        let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        double.numberOfTapsRequired = 2
+        let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap))
+        single.require(toFail: double)
+        scroll.addGestureRecognizer(double)
+        scroll.addGestureRecognizer(single)
+        return scroll
+    }
+
+    func updateUIView(_ scroll: UIScrollView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onTap = onTap
+        coordinator.onZoomChange = onZoomChange
+        if coordinator.current !== image {
+            coordinator.current = image
+            coordinator.imageView.image = UIImage(cgImage: image)
+            scroll.setZoomScale(1, animated: false)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        let imageView = UIImageView()
+        var current: CGImage?
+        var onTap: () -> Void
+        var onZoomChange: (Bool) -> Void
+
+        init(onTap: @escaping () -> Void, onZoomChange: @escaping (Bool) -> Void) {
+            self.onTap = onTap
+            self.onZoomChange = onZoomChange
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            onZoomChange(scrollView.zoomScale > 1.01)
+        }
+
+        @objc func singleTap() { onTap() }
+
+        @objc func doubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard let scroll = recognizer.view as? UIScrollView else { return }
+            if scroll.zoomScale > 1.01 {
+                scroll.setZoomScale(1, animated: true)
+            } else {
+                let point = recognizer.location(in: imageView)
+                let size = CGSize(width: scroll.bounds.width / 3, height: scroll.bounds.height / 3)
+                scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+            }
+        }
+    }
+}

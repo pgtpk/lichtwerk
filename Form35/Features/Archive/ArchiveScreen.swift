@@ -1,189 +1,291 @@
 import SwiftUI
 
-/// Archive: jede Rolle als Kontaktbogen. Antippen öffnet die Einzelansicht mit Metadaten und Export.
+/// Archive. Öffnet mit der zuletzt aufgenommenen Aufnahme im Vollbild; seitlich wischen blättert,
+/// zwei Finger zoomen, nach oben wischen zeigt die Aufnahmedaten. Die Kachelansicht zeigt alles auf einmal.
 struct ArchiveScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @Environment(\.safeInsets) private var insets
 
-    @State private var query = ""
+    @State private var selection: UUID?
     @State private var favoritesOnly = false
-    @State private var newestFirst = true
+    @State private var zoomed = false
+    @State private var showInfo = false
     @State private var share: ShareItem?
-    @State private var busyRoll: UUID?
+    @State private var busy = false
 
     private var library: Library { app.library }
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 4)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
 
     var body: some View {
         ZStack {
-            VStack(spacing: 0) {
-                tools
-                ScrollView {
-                    LazyVStack(spacing: 24) {
-                        let rolls = visibleRolls
-                        if rolls.isEmpty {
-                            Text("Keine Aufnahmen für diese Auswahl.")
-                                .font(Typography.value)
-                                .foregroundStyle(theme.dim)
-                                .padding(.top, 48)
-                        }
-                        ForEach(rolls) { roll in
-                            rollSection(roll)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 44)
-                }
-                .scrollIndicators(.hidden)
-            }
-
-            if let shot = library.shots.first(where: { $0.id == app.archiveShotID }) {
-                ShotDetail(shot: shot, share: $share)
-                    .background(theme.body)
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            if library.shots.isEmpty {
+                theme.body
+                Text("Noch keine Aufnahme.")
+                    .font(Typography.value)
+                    .foregroundStyle(theme.dim)
+            } else if app.archiveGrid {
+                grid
+                    .transition(.opacity)
+            } else {
+                pager
+                    .transition(.opacity)
             }
         }
-        .animation(Motion.settle, value: app.archiveShotID)
+        .animation(Motion.settle, value: app.archiveGrid)
+        .onAppear { selection = app.archiveShotID ?? library.shots.last?.id }
+        .onChange(of: app.archiveShotID) { _, id in
+            if let id { selection = id }
+        }
         .sheet(item: $share) { item in
             ActivitySheet(url: item.url)
         }
-    }
-
-    // MARK: - Suche und Sortierung
-
-    private var tools: some View {
-        HStack(spacing: 8) {
-            TextField("Film, Rolle, Brennweite", text: $query)
-                .font(.system(size: 14))
-                .foregroundStyle(theme.ink)
-                .autocorrectionDisabled()
-                .padding(.horizontal, 14)
-                .frame(height: 46)
-                .background(theme.fill)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            toolButton("Favoriten", active: favoritesOnly) { favoritesOnly.toggle() }
-            toolButton(newestFirst ? "Neu" : "Alt", active: false) { newestFirst.toggle() }
-                .accessibilityLabel("Sortierung umkehren")
+        .sheet(isPresented: $showInfo) {
+            if let shot = current {
+                ShotInfo(shot: shot)
+                    .environment(\.theme, theme)
+                    .presentationDetents([.height(400)])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(theme.panel)
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 10)
     }
 
-    private func toolButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Typography.control)
-                .foregroundStyle(active ? theme.body : theme.dim)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 52, minHeight: 46)
-                .background(active ? theme.ink : theme.fill)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    private var current: ShotRecord? {
+        library.shots.first { $0.id == selection } ?? library.shots.last
+    }
+
+    // MARK: - Einzelbild
+
+    private var pager: some View {
+        ZStack {
+            Color.black
+
+            TabView(selection: $selection) {
+                ForEach(library.shots) { shot in
+                    ShotPage(shot: shot, onTap: {
+                        withAnimation(Motion.fade) { app.chromeHidden.toggle() }
+                    }, onZoomChange: { value in
+                        if shot.id == selection { zoomed = value }
+                    })
+                    .tag(Optional(shot.id))
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            // Nach oben wischen öffnet die Aufnahmedaten, solange nicht gezoomt ist.
+            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                let dy = value.translation.height
+                guard !zoomed, dy < -70, abs(dy) > abs(value.translation.width) * 1.5 else { return }
+                showInfo = true
+            })
+
+            if let shot = current {
+                pagerChrome(shot)
+                    .opacity(app.chromeHidden ? 0 : 1)
+                    .allowsHitTesting(!app.chromeHidden)
+            }
+        }
+        .onChange(of: selection) { _, _ in zoomed = false }
+    }
+
+    private func pagerChrome(_ shot: ShotRecord) -> some View {
+        let index = (library.shots.firstIndex { $0.id == shot.id } ?? 0) + 1
+        return VStack(spacing: 0) {
+            HStack {
+                glyph("chevron.left", label: "Zur Kachelansicht") {
+                    app.archiveGrid = true
+                }
+                Spacer()
+                TagLabel(text: String(format: "%03d / %03d", index, library.shots.count))
+                    .padding(.trailing, Spacing.s)
+            }
+            .padding(.top, insets.top + MenuBar.height + Spacing.xxs)
+            .padding(.horizontal, Spacing.xxs)
+
+            Spacer()
+
+            Button { showInfo = true } label: {
+                Capsule()
+                    .fill(Palette.ivory.opacity(0.55))
+                    .frame(width: 36, height: 4)
+                    .frame(width: 88, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Aufnahmedaten zeigen")
+
+            HStack(spacing: 0) {
+                glyph("camera", label: "Zur Kamera") {
+                    app.show(.camera)
+                }
+                Spacer()
+                Menu {
+                    ForEach(ExportFormat.allCases) { format in
+                        Button(format.title) { export(shot, format: format) }
+                    }
+                    Button("Original") {
+                        if let url = app.originalURL(for: shot) { share = ShareItem(url: url) }
+                    }
+                } label: {
+                    Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(Palette.ivory)
+                        .frame(width: 56, height: Spacing.touch)
+                        .contentShape(Rectangle())
+                }
+                .disabled(busy)
+                .accessibilityLabel("Exportieren")
+                glyph("slider.horizontal.3", label: "Im Darkroom entwickeln") {
+                    app.openInDarkroom(shot)
+                }
+                glyph(shot.favorite ? "heart.fill" : "heart", label: shot.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
+                    app.camera.haptics.detent()
+                    Task { await library.toggleFavorite(shot) }
+                }
+            }
+            .padding(.horizontal, Spacing.xs)
+            .padding(.bottom, insets.bottom + Spacing.xxs)
+        }
+        .background(alignment: .bottom) {
+            // Ruhiger Grund unter den Symbolen, damit sie auf hellen Bildern lesbar bleiben.
+            Palette.carbon.opacity(0.45)
+                .frame(height: insets.bottom + Spacing.touch + 32)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func glyph(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(Motion.settle) { action() }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(Palette.ivory)
+                .frame(width: 56, height: Spacing.touch)
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(PressScale())
-        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityLabel(label)
     }
 
-    private var visibleRolls: [Roll] {
-        let rolls = library.rolls.filter { roll in
-            let all = library.shots(in: roll)
-            return !all.isEmpty && (!isFiltering || !matching(all, in: roll).isEmpty)
-        }
-        return newestFirst ? rolls.reversed() : rolls
+    // MARK: - Kacheln
+
+    private var gridShots: [ShotRecord] {
+        // Neueste zuerst.
+        Array(library.shots.filter { !favoritesOnly || $0.favorite }.reversed())
     }
 
-    private var isFiltering: Bool { favoritesOnly || !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var grid: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text("\(gridShots.count)")
+                    .font(.system(size: 30, weight: .light).monospacedDigit())
+                    .foregroundStyle(theme.ink)
+                    .contentTransition(.numericText())
+                Spacer()
+                gridGlyph(favoritesOnly ? "heart.fill" : "heart", label: "Nur Favoriten") {
+                    withAnimation(Motion.quick) { favoritesOnly.toggle() }
+                }
+                Menu {
+                    Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
+                    Button("Kontaktbogen als PDF") { exportSheet(pdf: true) }
+                } label: {
+                    Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(theme.ink)
+                        .frame(width: Spacing.touch, height: Spacing.touch)
+                }
+                .disabled(busy || gridShots.isEmpty)
+                .accessibilityLabel("Kontaktbogen exportieren")
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, Spacing.xs)
+            .padding(.top, insets.top + MenuBar.height + Spacing.xs)
+            .padding(.bottom, Spacing.xs)
 
-    private func matching(_ shots: [ShotRecord], in roll: Roll) -> [ShotRecord] {
-        ArchiveFilter.apply(
-            shots, query: query, favoritesOnly: favoritesOnly, rollNumber: roll.number,
-            filmName: { library.profiles.film($0).name }, lensName: { library.profiles.lens($0).name }
-        )
-    }
-
-    // MARK: - Kontaktbogen
-
-    private func rollTitle(_ roll: Roll) -> String {
-        let name = roll.filmID.map { library.profiles.film($0).name } ?? "Digital"
-        return String(format: "Rolle %03d · ", roll.number) + name
-    }
-
-    private func rollSection(_ roll: Roll) -> some View {
-        let all = library.shots(in: roll)
-        let shots = roll.isDeveloped ? matching(all, in: roll) : all
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(rollTitle(roll))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(theme.ink)
-            Text(roll.isDeveloped
-                 ? "\(roll.mode.title) · \(roll.createdAt.formatted(date: .numeric, time: .omitted)) · \(shots.count)"
-                 : "\(roll.mode.title) · \(RollLogic.counterText(roll, exposed: all.count)) · nicht entwickelt")
-                .font(Typography.tag)
-                .foregroundStyle(theme.dim)
-
-            LazyVGrid(columns: columns, spacing: 3) {
-                ForEach(shots) { shot in
-                    if roll.isDeveloped {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 2) {
+                    ForEach(gridShots) { shot in
                         Button {
+                            selection = shot.id
                             app.archiveShotID = shot.id
+                            withAnimation(Motion.settle) { app.archiveGrid = false }
                         } label: {
-                            cell(shot, developed: true)
+                            Color(hex: 0x1A1A19)
+                                .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                                .overlay { DevelopedImage(shot: shot, maxLongSide: 300, fill: true) }
+                                .clipped()
+                                .overlay(alignment: .bottomTrailing) {
+                                    if shot.favorite {
+                                        Image(systemName: "heart.fill")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Palette.ivory)
+                                            .padding(5)
+                                    }
+                                }
+                                .overlay {
+                                    if shot.id == selection {
+                                        Rectangle().strokeBorder(Palette.brass, lineWidth: 1.5)
+                                    }
+                                }
                         }
                         .buttonStyle(PressScale())
                         .accessibilityLabel("Aufnahme \(shot.frameNumber)\(shot.favorite ? ", Favorit" : "")")
-                    } else {
-                        cell(shot, developed: false)
-                            .accessibilityLabel("Aufnahme \(shot.frameNumber), nicht entwickelt")
                     }
                 }
+                .padding(.bottom, insets.bottom + Spacing.l)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 10)
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.body)
+    }
 
-            if roll.isDeveloped {
-                HStack(spacing: 8) {
-                    WideButton(title: busyRoll == roll.id ? "Wird erstellt" : "Kontaktbogen JPEG", prominent: false) {
-                        exportSheet(roll, pdf: false)
-                    }
-                    WideButton(title: "Kontaktbogen PDF", prominent: false) {
-                        exportSheet(roll, pdf: true)
-                    }
-                }
-                .disabled(busyRoll != nil)
+    private func gridGlyph(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(theme.ink)
+                .frame(width: Spacing.touch, height: Spacing.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+    }
+
+    // MARK: - Export
+
+    /// Entwickelt in voller Größe des Ausschnitts, begrenzt auf die größte Exportseite, und reicht die Datei an das Share Sheet.
+    private func export(_ shot: ShotRecord, format: ExportFormat) {
+        guard let developer = app.developer else { return }
+        let film = library.profiles.film(shot.filmID)
+        let lens = library.profiles.lens(shot.lensID)
+        let roll = library.roll(for: shot)
+        let longSide = min(max(shot.cropPixelSize.width, shot.cropPixelSize.height), Developer.maximumExportSide)
+        busy = true
+        Task {
+            let developed = await developer.image(for: shot, maxLongSide: longSide)
+            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
+                guard let developed else { return nil }
+                let metadata = Exporter.metadata(shot: shot, film: film, lens: lens)
+                guard let data = try? Exporter.data(image: developed.cgImage, format: format, metadata: metadata) else { return nil }
+                return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: shot, roll: roll, format: format))
+            }.value
+            busy = false
+            if let url {
+                share = ShareItem(url: url)
+            } else {
+                library.notice = "Der Export ist fehlgeschlagen. Die Aufnahme ist unverändert vorhanden."
             }
         }
     }
 
-    private func cell(_ shot: ShotRecord, developed: Bool) -> some View {
-        Color(hex: 0x1A1A19)
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .overlay {
-                if developed { DevelopedImage(shot: shot, maxLongSide: 300, fill: true) }
-            }
-            .clipped()
-            .overlay(alignment: .bottomLeading) {
-                Text(String(format: "%02d", shot.frameNumber))
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Palette.brass)
-                    .padding(3)
-            }
-            .overlay {
-                if shot.favorite {
-                    Ellipse()
-                        .strokeBorder(Palette.signalRed, lineWidth: 1.5)
-                        .padding(4)
-                }
-            }
-    }
-
-    private func exportSheet(_ roll: Roll, pdf: Bool) {
+    private func exportSheet(pdf: Bool) {
         guard let developer = app.developer else { return }
-        let shots = library.shots(in: roll)
-        let title = "Form 35    " + rollTitle(roll) + "    " + roll.createdAt.formatted(date: .numeric, time: .omitted)
-        let name = String(format: "form35-kontaktbogen-r%03d.", roll.number) + (pdf ? "pdf" : "jpg")
+        let shots = Array(gridShots.reversed())
+        let title = "form 35    " + Date().formatted(date: .numeric, time: .omitted) + (favoritesOnly ? "    Favoriten" : "")
+        let name = "form35-kontaktbogen." + (pdf ? "pdf" : "jpg")
         let profiles = library.profiles
-        busyRoll = roll.id
+        busy = true
         Task {
             var frames: [ContactSheetRenderer.Frame] = []
             for shot in shots {
@@ -196,7 +298,7 @@ struct ArchiveScreen: View {
                 let data = pdf ? ContactSheetRenderer.pdf(title: title, frames: sheetFrames) : ContactSheetRenderer.jpeg(title: title, frames: sheetFrames)
                 return try? Exporter.writeTemporary(data, name: name)
             }.value
-            busyRoll = nil
+            busy = false
             if let url {
                 share = ShareItem(url: url)
             } else {
@@ -206,7 +308,128 @@ struct ArchiveScreen: View {
     }
 }
 
-/// Suche und Favoritenfilter des Archivs, ohne Oberfläche.
+/// Eine Seite des Archivs: das entwickelte Bild, zoombar.
+private struct ShotPage: View {
+    let shot: ShotRecord
+    let onTap: () -> Void
+    let onZoomChange: (Bool) -> Void
+
+    @Environment(AppModel.self) private var app
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    private var key: String { ThumbnailCache.key(shot, size: 2400) }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image {
+                ZoomableImage(image: image, onTap: onTap, onZoomChange: onZoomChange)
+            } else if failed {
+                Text("Die Aufnahme ließ sich nicht entwickeln. Das Original ist unverändert vorhanden.")
+                    .font(Typography.value)
+                    .foregroundStyle(Palette.silver)
+                    .multilineTextAlignment(.center)
+                    .padding(Spacing.xl)
+            } else {
+                // Bis das große Bild steht, zeigt die Seite die Miniatur.
+                DevelopedImage(shot: shot, maxLongSide: 300)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onTap)
+            }
+        }
+        .ignoresSafeArea()
+        .task(id: key) {
+            if let cached = app.thumbnails.image(for: key) {
+                image = cached
+                return
+            }
+            guard let developer = app.developer else {
+                failed = true
+                return
+            }
+            let result = await developer.image(for: shot, maxLongSide: 2400)?.cgImage
+            guard !Task.isCancelled else { return }
+            if let result {
+                app.thumbnails.store(result, for: key)
+                image = result
+            } else {
+                failed = true
+            }
+        }
+    }
+}
+
+/// Aufnahmedaten: reale Werte links, simulierte Filmwerte rechts.
+private struct ShotInfo: View {
+    let shot: ShotRecord
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let profiles = app.library.profiles
+        let film = profiles.film(shot.filmID)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .lastTextBaseline) {
+                Text(film.name)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(theme.ink)
+                Spacer()
+                Text(String(format: "%03d", shot.frameNumber))
+                    .font(.system(size: 26, weight: .light).monospacedDigit())
+                    .foregroundStyle(theme.dim)
+            }
+            FilmWedge(film: film, steps: 21)
+                .frame(height: 10)
+                .clipShape(Capsule())
+            HStack(alignment: .top, spacing: 24) {
+                column("Aufnahme", rows: [
+                    ("Zeit", shot.exposureTime.map(ExposureFormat.shutter) ?? "–"),
+                    ("Sensor-ISO", shot.iso.map { "\(Int($0.rounded()))" } ?? "–"),
+                    ("Brennweite", "\(shot.focalLength) mm"),
+                    ("Korrektur", ExposureFormat.stops(shot.exposureBias)),
+                    ("Kamera", shot.camera.title),
+                    ("Größe", String(format: "%.1f MP", shot.megapixels)),
+                    ("Datum", shot.capturedAt.formatted(date: .numeric, time: .shortened))
+                ])
+                column("Simulation", rows: [
+                    ("Film", film.name),
+                    ("Nennwert", "ISO \(film.iso)"),
+                    ("Objektiv", profiles.lens(shot.lensID).name),
+                    ("Filter", film.isMonochrome ? shot.settings.filter.title : "–"),
+                    ("Push/Pull", ExposureFormat.stops(shot.settings.push)),
+                    ("Korn-Seed", "\(shot.seed)")
+                ])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 32)
+    }
+
+    private func column(_ title: String, rows: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(Typography.label)
+                .foregroundStyle(theme.dim)
+                .padding(.bottom, 2)
+            ForEach(rows, id: \.0) { row in
+                HStack {
+                    Text(row.0).foregroundStyle(theme.dim)
+                    Spacer(minLength: 4)
+                    Text(row.1).foregroundStyle(theme.ink)
+                }
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Suche und Favoritenfilter über Aufnahmen, ohne Oberfläche.
 enum ArchiveFilter {
     static func apply(_ shots: [ShotRecord], query: String, favoritesOnly: Bool, rollNumber: Int,
                       filmName: (String) -> String, lensName: (String) -> String) -> [ShotRecord] {
@@ -219,151 +442,6 @@ enum ArchiveFilter {
                 "\(shot.focalLength) mm", String(format: "%02d", shot.frameNumber)
             ].joined(separator: " ").lowercased()
             return haystack.contains(needle)
-        }
-    }
-}
-
-/// Einzelansicht: das entwickelte Bild, reale und simulierte Werte getrennt, Export.
-private struct ShotDetail: View {
-    let shot: ShotRecord
-    @Binding var share: ShareItem?
-
-    @Environment(AppModel.self) private var app
-    @Environment(\.theme) private var theme
-    @Environment(\.displayScale) private var displayScale
-    @State private var fullSize = false
-    @State private var exporting = false
-
-    private var library: Library { app.library }
-
-    var body: some View {
-        let film = library.profiles.film(shot.filmID)
-        let lens = library.profiles.lens(shot.lensID)
-        VStack(spacing: 0) {
-            Group {
-                if fullSize {
-                    // 100 %: ein Bildpunkt der Datei auf einem Bildpunkt des Displays.
-                    ScrollView([.horizontal, .vertical]) {
-                        DevelopedImage(shot: shot, maxLongSide: 3000)
-                            .frame(
-                                width: CGFloat(min(shot.cropPixelSize.width, 2000)) / displayScale,
-                                height: CGFloat(min(shot.cropPixelSize.height, 3000)) / displayScale
-                            )
-                    }
-                } else {
-                    DevelopedImage(shot: shot, maxLongSide: 1600)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 380)
-            .background(Color.black)
-            .clipped()
-
-            HStack(spacing: 2) {
-                bar("‹ Zurück") { app.archiveShotID = nil }
-                bar(shot.favorite ? "Favorit ●" : "Favorit") { Task { await library.toggleFavorite(shot) } }
-                bar(fullSize ? "Ganz" : "100 %") { fullSize.toggle() }
-                bar("Entwickeln") { app.openInDarkroom(shot) }
-                Menu {
-                    ForEach(ExportFormat.allCases) { format in
-                        Button(format.title) { export(format, film: film, lens: lens) }
-                    }
-                    Button("Original") {
-                        if let url = app.originalURL(for: shot) { share = ShareItem(url: url) }
-                    }
-                } label: {
-                    Text(exporting ? "…" : "Export")
-                        .font(Typography.control)
-                        .foregroundStyle(theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                }
-                .disabled(exporting)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-
-            ScrollView {
-                HStack(alignment: .top, spacing: 20) {
-                    column("Aufnahme (real)", rows: [
-                        ("Zeit", shot.exposureTime.map(ExposureFormat.shutter) ?? "–"),
-                        ("Sensor-ISO", shot.iso.map { "\(Int($0.rounded()))" } ?? "–"),
-                        ("Brennweite", "\(shot.focalLength) mm äquiv."),
-                        ("Korrektur", ExposureFormat.stops(shot.exposureBias)),
-                        ("Ausschnitt", String(format: "%.1f MP", shot.megapixels)),
-                        ("Pixel", "\(shot.cropPixelSize.width) × \(shot.cropPixelSize.height)"),
-                        ("Datum", shot.capturedAt.formatted(date: .numeric, time: .shortened))
-                    ])
-                    column("Film (simuliert)", rows: [
-                        ("Rolle", String(format: "%03d / %02d", library.roll(for: shot)?.number ?? 0, shot.frameNumber)),
-                        ("Film", film.name),
-                        ("Nennwert", "ISO \(film.iso)"),
-                        ("Objektiv", lens.name),
-                        ("Filter", film.isMonochrome ? shot.settings.filter.title : "entfällt"),
-                        ("Push/Pull", ExposureFormat.stops(shot.settings.push)),
-                        ("Korn-Seed", "\(shot.seed)")
-                    ])
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .scrollIndicators(.hidden)
-        }
-    }
-
-    private func bar(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Typography.control)
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
-    }
-
-    private func column(_ title: String, rows: [(String, String)]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(Typography.label)
-                .foregroundStyle(theme.dim)
-                .padding(.bottom, 3)
-            ForEach(rows, id: \.0) { row in
-                HStack {
-                    Text(row.0).foregroundStyle(theme.dim)
-                    Spacer(minLength: 4)
-                    Text(row.1).foregroundStyle(theme.ink)
-                }
-                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Entwickelt in voller Größe des Ausschnitts, begrenzt auf die größte Exportseite, und reicht die Datei an das Share Sheet.
-    private func export(_ format: ExportFormat, film: FilmProfile, lens: LensProfile) {
-        guard let developer = app.developer else { return }
-        let roll = library.roll(for: shot)
-        let longSide = min(max(shot.cropPixelSize.width, shot.cropPixelSize.height), Developer.maximumExportSide)
-        let record = self.shot
-        exporting = true
-        Task {
-            let developed = await developer.image(for: record, maxLongSide: longSide)
-            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
-                guard let developed else { return nil }
-                let metadata = Exporter.metadata(shot: record, film: film, lens: lens)
-                guard let data = try? Exporter.data(image: developed.cgImage, format: format, metadata: metadata) else { return nil }
-                return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: record, roll: roll, format: format))
-            }.value
-            exporting = false
-            if let url {
-                share = ShareItem(url: url)
-            } else {
-                library.notice = "Der Export ist fehlgeschlagen. Die Aufnahme ist unverändert vorhanden."
-            }
         }
     }
 }

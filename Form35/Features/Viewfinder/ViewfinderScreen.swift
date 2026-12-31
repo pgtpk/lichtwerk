@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Der Kamerabildschirm: Sucher oben, Bedienzone unten, Technik-Panel per Wisch von unten.
-/// Im Vollbild füllt das Livebild den Bildschirm; der Leuchtrahmen zeigt weiter den gespeicherten Ausschnitt.
+/// Der Kamerabildschirm. Das Livebild füllt die ganze Fläche; Leiste und Bedienzone liegen darüber.
+/// Der Leuchtrahmen sitzt in der freien Fläche dazwischen und zeigt genau den Ausschnitt, der gespeichert wird.
 struct ViewfinderScreen: View {
     @Binding var bodyKind: Theme.Kind
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @Environment(\.safeInsets) private var insets
     @Environment(\.openURL) private var openURL
     @State private var overlaysHidden = false
     @State private var panelOpen = false
@@ -16,34 +17,62 @@ struct ViewfinderScreen: View {
     @State private var zebra = false
     @State private var dim = 0.45
     @State private var blackout = false
+    @State private var lensFlash = 0
 
-    private let controlsHeight: CGFloat = 224
-    private let panelHeight: CGFloat = 500
+    /// Griff 18, Wertezeile 34, Brennweiten 44, Auslöser 96.
+    private let controlsHeight: CGFloat = 192
+    private let panelHeight: CGFloat = 560
 
     private var model: CameraModel { app.camera }
-    private var fullscreen: Bool { app.fullscreen }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let insets = proxy.safeAreaInsets
-            let viewfinderHeight = fullscreen ? size.height : size.width * 4 / 3
-            let viewfinderTop = fullscreen ? 0 : insets.top + TabBar.height + Spacing.xs
+            let top = insets.top + MenuBar.height + Spacing.xs
+            let bottom = insets.bottom + controlsHeight
+            let viewport = CGRect(x: 0, y: top, width: size.width, height: max(size.height - top - bottom, 1))
             let travel = panelHeight + insets.bottom
             let panelOffset = panelOpen ? min(max(0, drag), travel) : max(0, travel + min(0, drag))
 
             ZStack(alignment: .top) {
-                theme.body
+                ViewfinderView(
+                    renderer: app.renderer,
+                    isLive: model.phase == .running || model.phase == .starting,
+                    state: previewState(viewport: viewport, size: size),
+                    showOverlays: !overlaysHidden,
+                    showGrid: showGrid,
+                    onCapture: shoot
+                )
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(Motion.fade) { overlaysHidden.toggle() }
+                }
+                .gesture(lensSwipe)
 
-                viewfinder
-                    .frame(width: size.width, height: viewfinderHeight)
-                    .offset(y: viewfinderTop)
+                Color.black
+                    .opacity(blackout ? 1 : 0)
+                    .allowsHitTesting(false)
+
+                tags
+                    .frame(width: viewport.width, height: viewport.height)
+                    .offset(y: viewport.minY)
+                    .opacity(overlaysHidden ? 0 : 1)
+                    .allowsHitTesting(false)
+
+                LensFlash(name: app.library.lens.name, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
+                    .frame(width: viewport.width, height: viewport.height)
+                    .offset(y: viewport.minY)
+                    .allowsHitTesting(false)
+
+                stateMessage
+                    .frame(width: viewport.width, height: viewport.height)
+                    .offset(y: viewport.minY)
 
                 controls
                     .frame(height: controlsHeight)
-                    .padding(.bottom, max(insets.bottom - 12, 0))
+                    .padding(.bottom, insets.bottom)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .environment(\.theme, fullscreen ? .overImage : theme)
+                    .environment(\.theme, .overImage)
 
                 Color.black
                     .opacity(0.4 * (1 - panelOffset / travel))
@@ -63,70 +92,56 @@ struct ViewfinderScreen: View {
                 .simultaneousGesture(panelDrag(opening: false))
                 .accessibilityHidden(!panelOpen)
             }
-            .animation(Motion.settle, value: fullscreen)
             .animation(Motion.settle, value: model.focal)
         }
-        .ignoresSafeArea()
     }
 
     // MARK: - Sucher
 
-    private var previewState: PreviewState {
+    private func previewState(viewport: CGRect, size: CGSize) -> PreviewState {
         PreviewState(
             film: app.library.film, lens: app.library.lens, filter: app.library.effectiveFilter,
-            geometry: model.geometry, dim: dim, peaking: peaking, zebra: zebra
+            geometry: model.geometry,
+            viewport: CGRect(
+                x: 0, y: viewport.minY / max(size.height, 1),
+                width: 1, height: viewport.height / max(size.height, 1)
+            ),
+            dim: dim, peaking: peaking, zebra: zebra
         )
     }
 
-    private var viewfinder: some View {
-        ZStack {
-            ViewfinderView(
-                renderer: app.renderer,
-                isLive: model.phase == .running || model.phase == .starting,
-                state: previewState,
-                showOverlays: !overlaysHidden,
-                showGrid: showGrid,
-                onCapture: shoot
-            )
-            .onTapGesture {
-                withAnimation(Motion.fade) { overlaysHidden.toggle() }
+    private var lensIndex: Int {
+        app.library.profiles.lenses.firstIndex { $0.id == app.library.lens.id } ?? 0
+    }
+
+    /// Seitlich wischen wechselt das Objektiv.
+    private var lensSwipe: some Gesture {
+        DragGesture(minimumDistance: 28)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 48, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                app.library.cycleLens(by: dx < 0 ? 1 : -1)
+                model.haptics.detent()
+                lensFlash += 1
             }
-
-            tags
-                .opacity(overlaysHidden ? 0 : 1)
-                .allowsHitTesting(false)
-
-            Color.black
-                .opacity(blackout ? 1 : 0)
-                .allowsHitTesting(false)
-
-            stateMessage
-        }
     }
 
     private var tags: some View {
         VStack {
             HStack {
-                TagLabel(text: filmText)
+                TagLabel(text: app.library.lens.name)
                 Spacer()
                 TagLabel(text: app.library.counterText)
+                    .accessibilityLabel("\(app.library.shots.count) Aufnahmen")
             }
             Spacer()
             HStack {
                 TagLabel(text: focalText)
                 Spacer()
-                if model.manualFocus { TagLabel(text: "MF") }
+                if let status = statusText { TagLabel(text: status) }
             }
         }
         .padding(Spacing.s)
-        .padding(.top, fullscreen ? 50 : 0)
-        .padding(.bottom, fullscreen ? controlsHeight + 12 : 0)
-    }
-
-    private var filmText: String {
-        let library = app.library
-        let filter = library.effectiveFilter
-        return library.film.name + (filter == .neutral ? "" : " · " + filter.title)
     }
 
     private var focalText: String {
@@ -134,6 +149,16 @@ struct ViewfinderScreen: View {
             return "\(model.focal.rawValue) mm · " + String(format: "%.1f MP", megapixels)
         }
         return "\(model.focal.rawValue) mm"
+    }
+
+    private var statusText: String? {
+        var parts: [String] = []
+        if model.setup.position == .front { parts.append("Selfie") }
+        if model.setup.dual { parts.append("Dual") }
+        if model.manualFocus { parts.append("MF") }
+        let filter = app.library.effectiveFilter
+        if filter != .neutral { parts.append(filter.title) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -173,10 +198,6 @@ struct ViewfinderScreen: View {
 
     // MARK: - Bedienzone
 
-    private var lastReviewable: ShotRecord? {
-        RollLogic.canReview(active: app.library.activeRoll) ? app.library.developedShots.last : nil
-    }
-
     private var controls: some View {
         VStack(spacing: 0) {
             Button { setPanel(true) } label: { Grabber() }
@@ -193,22 +214,37 @@ struct ViewfinderScreen: View {
             .accessibilityLabel("Belichtung")
             .accessibilityValue("\(ExposureFormat.shutter(model.reading.duration)), ISO \(ExposureFormat.iso(model.reading.iso)), \(model.mode.title)")
 
-            FocalPicker(selection: Binding(get: { model.focal }, set: { model.focal = $0 }))
-                .frame(height: Spacing.touch)
+            HStack(spacing: 0) {
+                TorchButton()
+                Spacer(minLength: 0)
+                FocalPicker(selection: Binding(get: { model.focal }, set: { model.focal = $0 }))
+                Spacer(minLength: 0)
+                IconToggle(
+                    symbol: "square.on.square", isOn: model.setup.dual,
+                    label: "Beide Kameras gleichzeitig auslösen"
+                ) {
+                    Task { await model.toggleDual() }
+                }
+                .opacity(model.capabilities?.supportsDualCapture == false ? 0.3 : 1)
+            }
+            .padding(.horizontal, Spacing.s)
+            .frame(height: Spacing.touch)
 
             HStack {
                 SideButton(label: "Letzte Aufnahme im Archiv", action: openLast) {
-                    if let shot = lastReviewable {
+                    if let shot = app.library.shots.last {
                         DevelopedImage(shot: shot, maxLongSide: 160, fill: true)
                     }
                 }
                 Spacer()
                 ShutterButton(action: shoot)
                 Spacer()
-                SideButton(label: fullscreen ? "Vollbild beenden" : "Vollbildsucher", action: { app.fullscreen.toggle() }) {
-                    Image(systemName: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(fullscreen ? Palette.ivory : theme.ink)
+                SideButton(label: model.setup.position == .back ? "Zur Frontkamera wechseln" : "Zur Rückkamera wechseln", action: {
+                    Task { await model.flip() }
+                }) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Palette.ivory)
                 }
             }
             .padding(.horizontal, 44)
@@ -221,18 +257,15 @@ struct ViewfinderScreen: View {
     // MARK: - Aktionen
 
     private func shoot() {
-        guard app.tab == .camera, model.phase == .running, !model.isCapturing else { return }
+        guard app.tab == .camera, !app.filmDrawerOpen, model.phase == .running, !model.isCapturing else { return }
         blackout = true
         withAnimation(.easeOut(duration: 0.22).delay(0.06)) { blackout = false }
         Task { await model.capture() }
     }
 
     private func openLast() {
-        if !RollLogic.canReview(active: app.library.activeRoll) {
-            app.library.notice = "Purist: keine Bildkontrolle vor der Entwicklung."
-        } else if let shot = lastReviewable {
-            withAnimation(Motion.settle) { app.openInArchive(shot) }
-        }
+        guard !app.library.shots.isEmpty else { return }
+        withAnimation(Motion.settle) { app.openInArchive(nil) }
     }
 
     private func setPanel(_ open: Bool) {
@@ -264,7 +297,124 @@ struct ViewfinderScreen: View {
     }
 }
 
-/// Kompakte Wertezeile unter dem Sucher: Zeit, ISO, Belichtungsmesser, Modus.
+/// Zeigt nach dem Wischen kurz den Namen des Objektivs und seine Stelle in der Reihe.
+private struct LensFlash: View {
+    let name: String
+    let index: Int
+    let count: Int
+    let trigger: Int
+    @State private var visible = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(name)
+                .font(.system(size: 22, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(Palette.ivory)
+            HStack(spacing: 6) {
+                ForEach(0..<max(count, 1), id: \.self) { dot in
+                    Circle()
+                        .fill(dot == index ? Palette.brass : Palette.ivory.opacity(0.35))
+                        .frame(width: 5, height: 5)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(Palette.carbon.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .opacity(visible ? 1 : 0)
+        .scaleEffect(visible ? 1 : 0.96)
+        .task(id: trigger) {
+            guard trigger > 0 else { return }
+            withAnimation(Motion.quick) { visible = true }
+            try? await Task.sleep(for: .seconds(1.1))
+            withAnimation(Motion.fade) { visible = false }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Dauerlicht: Tippen schaltet ein und aus, langes Drücken wechselt die Helligkeit.
+private struct TorchButton: View {
+    @Environment(AppModel.self) private var app
+
+    private var model: CameraModel { app.camera }
+
+    var body: some View {
+        let level = model.torch
+        let available = model.capabilities?.hasTorch ?? false
+        VStack(spacing: 3) {
+            Image(systemName: level == .off ? "flashlight.off.fill" : "flashlight.on.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(level == .off ? Palette.ivory.opacity(0.66) : Palette.carbon)
+                .frame(width: 36, height: 30)
+                .background(level == .off ? Color.clear : Palette.ivory)
+                .clipShape(Capsule())
+            HStack(spacing: 3) {
+                ForEach([TorchLevel.low, .medium, .full]) { step in
+                    Circle()
+                        .fill(level != .off && step.rawValue <= level.rawValue ? Palette.ivory : Palette.ivory.opacity(0.25))
+                        .frame(width: 3, height: 3)
+                }
+            }
+        }
+        .frame(width: Spacing.touch, height: Spacing.touch)
+        .contentShape(Rectangle())
+        .opacity(available ? 1 : 0.3)
+        .onTapGesture { model.toggleTorch() }
+        .onLongPressGesture(minimumDuration: 0.35) { model.setTorch(next(after: level)) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Licht")
+        .accessibilityValue(level.title)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAdjustableAction { direction in
+            model.setTorch(direction == .increment ? next(after: level) : previous(before: level))
+        }
+    }
+
+    private func next(after level: TorchLevel) -> TorchLevel {
+        switch level {
+        case .off, .full: .low
+        case .low: .medium
+        case .medium: .full
+        }
+    }
+
+    private func previous(before level: TorchLevel) -> TorchLevel {
+        switch level {
+        case .off, .low: .off
+        case .medium: .low
+        case .full: .medium
+        }
+    }
+}
+
+/// Kleine Symboltaste mit Ein-Aus-Zustand.
+struct IconToggle: View {
+    let symbol: String
+    let isOn: Bool
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(isOn ? Palette.carbon : Palette.ivory.opacity(0.66))
+                .frame(width: 36, height: 30)
+                .background(isOn ? Palette.ivory : Color.clear)
+                .clipShape(Capsule())
+                .frame(width: Spacing.touch, height: Spacing.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Kompakte Wertezeile: Zeit, ISO, Belichtungsmesser, Modus.
 private struct ControlSummary: View {
     let duration: Double
     let iso: Float
@@ -296,7 +446,7 @@ private struct FocalPicker: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: Spacing.xxs) {
+        HStack(spacing: 0) {
             ForEach(FocalLength.allCases) { focal in
                 let selected = focal == selection
                 Button {
@@ -306,7 +456,7 @@ private struct FocalPicker: View {
                         .font(.system(size: 14, weight: selected ? .semibold : .medium).monospacedDigit())
                         .foregroundStyle(selected ? theme.ink : theme.dim)
                         .scaleEffect(selected ? 1.14 : 1)
-                        .frame(width: 52, height: Spacing.touch)
+                        .frame(width: 48, height: Spacing.touch)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
