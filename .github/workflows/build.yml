@@ -1,0 +1,62 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Bauen und testen
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-Version
+        run: xcodebuild -version
+
+      - name: Simulator wählen
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Bauen und Tests ausführen
+        run: |
+          set +e
+          xcodebuild test \
+            -project Form35.xcodeproj \
+            -scheme Form35 \
+            -destination "id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1
+          STATUS=$?
+          echo "----- Fehler, Warnungen, Testergebnis -----"
+          grep -E "error:|warning:|Test Case .* (passed|failed)|Executed [0-9]+ tests|\*\* TEST|\*\* BUILD" build.log | sort -u | head -200
+          echo "----- Ende des Protokolls -----"
+          tail -n 40 build.log
+          exit $STATUS
+
+      - name: Protokoll sichern
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log

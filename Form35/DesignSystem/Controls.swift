@@ -1,0 +1,196 @@
+import SwiftUI
+
+/// Griff zum Aufziehen und Schließen des Technik-Panels.
+struct Grabber: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Capsule()
+            .fill(theme.dim.opacity(0.55))
+            .frame(width: 36, height: 4)
+            .frame(maxWidth: .infinity, minHeight: 18)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Kreisförmiger Auslöser.
+struct ShutterButton: View {
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .strokeBorder(theme.ink, lineWidth: 2)
+                .frame(width: 74, height: 74)
+        }
+        .buttonStyle(ShutterStyle(ink: theme.ink))
+        .accessibilityLabel("Auslösen")
+    }
+}
+
+private struct ShutterStyle: ButtonStyle {
+    let ink: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay(
+                Circle()
+                    .fill(ink)
+                    .frame(width: 60, height: 60)
+                    .scaleEffect(configuration.isPressed ? 0.86 : 1)
+                    .animation(Motion.quick, value: configuration.isPressed)
+            )
+    }
+}
+
+/// Quadratische Nebentaste (Archiv, Vollbild).
+struct SideButton<Content: View>: View {
+    let label: String
+    let action: () -> Void
+    @ViewBuilder var content: Content
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .frame(width: 48, height: 48)
+                .background(theme.fill)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.line))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+    }
+}
+
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(Motion.quick, value: configuration.isPressed)
+    }
+}
+
+/// Belichtungsmesser: Skala von −2 bis +2 mit Zeiger. Rot nur außerhalb der Skala.
+struct MeterView: View {
+    let offset: Double
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Canvas { context, size in
+            let span = 4.4
+            func x(_ value: Double) -> CGFloat { (value + span / 2) / span * size.width }
+            for step in -4...4 {
+                let value = Double(step) / 2
+                let major = step % 2 == 0
+                let height: CGFloat = major ? 9 : 4
+                let rect = CGRect(x: x(value) - 0.5, y: size.height - height, width: 1, height: height)
+                context.fill(Path(rect), with: .color(major ? theme.ink : theme.dim.opacity(0.7)))
+            }
+            let clamped = min(max(offset, -span / 2), span / 2)
+            let needle = CGRect(x: x(clamped) - 1, y: 0, width: 2, height: size.height)
+            context.fill(Path(roundedRect: needle, cornerRadius: 1), with: .color(abs(offset) > span / 2 ? Palette.signalRed : theme.ink))
+        }
+        .frame(width: 72, height: 12)
+        .animation(Motion.quick, value: offset)
+        .accessibilityLabel("Belichtungsmesser")
+        .accessibilityValue(ExposureFormat.stops(offset) + " Blendenstufen")
+    }
+}
+
+/// Zweiteiliger Umschalter.
+struct Segmented<Value: Hashable & Identifiable>: View {
+    let options: [Value]
+    let title: (Value) -> String
+    @Binding var selection: Value
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(options) { option in
+                let selected = option == selection
+                Button {
+                    withAnimation(Motion.quick) { selection = option }
+                } label: {
+                    Text(title(option))
+                        .font(Typography.control)
+                        .foregroundStyle(selected ? theme.body : theme.dim)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(selected ? theme.ink : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(PressScale())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(theme.fill)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Ein-Aus-Schalter als Kapsel.
+struct ChipToggle: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.quick) { isOn.toggle() }
+        } label: {
+            Text(title)
+                .font(Typography.control)
+                .foregroundStyle(isOn ? theme.body : theme.dim)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 38)
+                .background(isOn ? theme.ink : theme.fill)
+                .clipShape(Capsule())
+                .frame(minHeight: Spacing.touch)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Einstellrad mit Rastung: waagerecht wischen, der Wert unter der Marke gilt.
+struct Dial: View {
+    let labels: [String]
+    @Binding var selection: Int?
+    @Environment(\.theme) private var theme
+    private let itemWidth: CGFloat = 56
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(labels.indices, id: \.self) { index in
+                        VStack(spacing: 5) {
+                            Rectangle()
+                                .fill(theme.dim.opacity(0.6))
+                                .frame(width: 1, height: 7)
+                            Text(labels[index])
+                                .font(.system(size: 13, weight: selection == index ? .semibold : .medium).monospacedDigit())
+                                .foregroundStyle(selection == index ? theme.ink : theme.dim)
+                        }
+                        .frame(width: itemWidth, height: proxy.size.height)
+                        .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $selection, anchor: .center)
+            .contentMargins(.horizontal, max(0, (proxy.size.width - itemWidth) / 2), for: .scrollContent)
+        }
+        .frame(height: 50)
+        .background(theme.fill)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Palette.brass)
+                .frame(width: 2, height: 10)
+        }
+    }
+}

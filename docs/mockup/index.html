@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lichtwerk Kamera-Mockup</title>
-<meta name="claude:search" content="Interaktiver Mockup der iOS-Kamera-App Lichtwerk in einem iPhone-Rahmen. Nach einer Startseite bedient man einen digitalen Messsucher mit Leuchtrahmen und Vollbildmodus, zieht die technischen Einstellungen von unten ein, wählt Filmprofile und Objektive, lädt Filmrollen, entwickelt Aufnahmen in einer Dunkelkammer und blättert durch Kontaktbögen. Dunkle, reduzierte Oberfläche im Stil analoger Messsucherkameras; Filmsimulation mit Korn und Halation in WebGL.">
+<title>Form 35 Kamera-Mockup</title>
+<meta name="claude:search" content="Interaktiver Mockup der iOS-Kamera-App Form 35 in einem iPhone-Rahmen. Nach einer Startseite bedient man einen digitalen Messsucher mit Leuchtrahmen und Vollbildmodus, zieht die technischen Einstellungen von unten ein, wählt Filmprofile und Objektive, lädt Filmrollen, entwickelt Aufnahmen in einer Dunkelkammer und blättert durch Kontaktbögen. Dunkle, reduzierte Oberfläche im Stil analoger Messsucherkameras; Filmsimulation mit Korn und Halation in WebGL.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <style>
 /* Plan: ein dunkler Arbeitstisch, darauf das Gerät in Originalmaß (393 x 852 pt). Das Bild steht über allem; Bedienung liegt in einer ruhigen Zone darunter,
@@ -100,7 +100,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       <path class="draw d2" pathLength="1" d="M146 127H106.5V167 M247 127H286.5V167 M146 397H106.5V357 M247 397H286.5V357 M186.5 127h20 M186.5 397h20 M106.5 252v20 M286.5 252v20" stroke="#EFECE3" stroke-width="1.5"/>
       <rect class="draw d3" pathLength="1" x="174.5" y="247" width="44" height="30" stroke="#AE9464" stroke-width="1.5"/>
     </svg>
-    <h2>Lichtwerk</h2>
+    <h2>Form 35</h2>
     <div class="foot"><div><b id="cvFilm">MONO 400</b><span id="cvInfo">eingelegt · 50 mm</span></div><button class="go" id="cvOpen">Kamera öffnen</button></div>
   </div>
 
@@ -322,7 +322,7 @@ button.cell:hover{transform:scale(1.04)}button.cell:active{transform:scale(.97)}
 #srcMsg{min-height:1.5em;font-size:13px;margin-top:10px}
 </style>
 <aside class="notes">
-  <h1>Lichtwerk</h1>
+  <h1>Form 35</h1>
   <p>Bedienbarer Entwurf der Kamera-App in Originalgröße eines iPhone 16. Die Filmsimulation rechnet live in WebGL, mit derselben Verarbeitungskette für Sucher und Export.</p>
   <section>
     <h2>Motiv vor der Kamera</h2>
@@ -816,17 +816,17 @@ async function save(filename,canvas){
   if(!DL)return;try{await DL.save({filename,data:bytes(canvas.toDataURL('image/jpeg',.93))});toast('Gesichert: '+filename);}
   catch(err){toast(err&&err.code==='declined'?'Export abgebrochen.':'Export nicht möglich. Bitte erneut versuchen.');}
 }
-$('dtSave').onclick=()=>{const s=detailShot;renderShot(wkR,s,1500);save(`lichtwerk-r${String(rollOf(s).no).padStart(3,'0')}-${String(s.n).padStart(2,'0')}.jpg`,wkR.canvas);};
+$('dtSave').onclick=()=>{const s=detailShot;renderShot(wkR,s,1500);save(`form35-r${String(rollOf(s).no).padStart(3,'0')}-${String(s.n).padStart(2,'0')}.jpg`,wkR.canvas);};
 function saveSheet(r){
   const cols=6,cw=240,ch=360,gap=10,pad=60,rows=Math.ceil(r.shots.length/cols),W=pad*2+cols*cw+(cols-1)*gap,H=pad*2+70+rows*(ch+44);
   const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
   x.fillStyle='#E9E4D8';x.fillRect(0,0,W,H);x.fillStyle='#101110';x.font='600 26px Helvetica Neue,Helvetica,Arial,sans-serif';
-  x.fillText(`LICHTWERK    ROLLE ${String(r.no).padStart(3,'0')}    ${rollName(r)}    ${dstr(r.date)}`,pad,pad+26);
+  x.fillText(`FORM 35    ROLLE ${String(r.no).padStart(3,'0')}    ${rollName(r)}    ${dstr(r.date)}`,pad,pad+26);
   r.shots.forEach((s,i)=>{const cx=pad+(i%cols)*(cw+gap),cy=pad+70+(i/cols|0)*(ch+44);
     x.fillStyle='#101110';x.fillRect(cx-5,cy-5,cw+10,ch+36);renderShot(wkR,s,ch);x.drawImage(wkR.canvas,cx,cy,cw,ch);
     x.fillStyle='#AE9464';x.font='600 16px Menlo,monospace';x.fillText(String(s.n).padStart(2,'0')+'  '+FILM[s.filmId].name,cx+2,cy+ch+22);
     if(s.fav){x.strokeStyle='#C52B23';x.lineWidth=4;x.beginPath();x.ellipse(cx+cw/2,cy+ch/2,cw/2+2,ch/2+2,0,0,7);x.stroke();}});
-  save(`lichtwerk-kontaktbogen-r${String(r.no).padStart(3,'0')}.jpg`,c);
+  save(`form35-kontaktbogen-r${String(r.no).padStart(3,'0')}.jpg`,c);
 }
 $('arQ').addEventListener('input',e=>{S.arQ=e.target.value;renderArchive();});
 $('arFav').onclick=()=>{S.arFav=!S.arFav;$('arFav').setAttribute('aria-pressed',S.arFav);renderArchive();};

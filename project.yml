@@ -1,9 +1,9 @@
-# Ersatzweg, falls sich Lichtwerk.xcodeproj nicht öffnen lässt:
+# Ersatzweg, falls sich Form35.xcodeproj nicht öffnen lässt:
 #   brew install xcodegen && xcodegen generate
 # erzeugt das Projekt aus dieser Datei neu.
-name: Lichtwerk
+name: Form35
 options:
-  bundleIdPrefix: app.lichtwerk
+  bundleIdPrefix: app.form35
   deploymentTarget:
     iOS: "18.0"
   xcodeVersion: "16.0"
@@ -12,31 +12,31 @@ settings:
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
 targets:
-  Lichtwerk:
+  Form35:
     type: application
     platform: iOS
-    sources: [Lichtwerk]
+    sources: [Form35]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lichtwerk.camera
+        PRODUCT_BUNDLE_IDENTIFIER: app.form35.camera
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_NSCameraUsageDescription: "Lichtwerk zeigt das Livebild im Sucher und nimmt Fotos auf."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Form 35 zeigt das Livebild im Sucher und nimmt Fotos auf."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIStatusBarHidden: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-  LichtwerkTests:
+  Form35Tests:
     type: bundle.unit-test
     platform: iOS
-    sources: [LichtwerkTests]
+    sources: [Form35Tests]
     dependencies:
-      - target: Lichtwerk
+      - target: Form35
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: app.lichtwerk.cameraTests
+        PRODUCT_BUNDLE_IDENTIFIER: app.form35.cameraTests
