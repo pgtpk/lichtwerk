@@ -3,7 +3,8 @@
   "profiles": [
     {
       "id": "classic50",
-      "name": "CLASSIC 50",
+      "name": "CLASSIC",
+      "character": "ausgewogen, sanfter Randabfall",
       "focalLength": 50,
       "contrast": 0.95,
       "microcontrast": 0.15,
@@ -20,7 +21,8 @@
     },
     {
       "id": "luminous50",
-      "name": "LUMINOUS 50",
+      "name": "LUMINOUS",
+      "character": "weich, überstrahlt, dunkle Ränder",
       "focalLength": 50,
       "contrast": 0.88,
       "microcontrast": 0.05,
@@ -37,7 +39,8 @@
     },
     {
       "id": "reportage35",
-      "name": "REPORTAGE 35",
+      "name": "REPORTAGE",
+      "character": "kontrastreich und klar",
       "focalLength": 35,
       "contrast": 1.05,
       "microcontrast": 0.3,
@@ -54,7 +57,8 @@
     },
     {
       "id": "vintage50",
-      "name": "VINTAGE 50",
+      "name": "VINTAGE",
+      "character": "weich, kühl, wenig Kontrast",
       "focalLength": 50,
       "contrast": 0.85,
       "microcontrast": 0.2,
@@ -71,7 +75,8 @@
     },
     {
       "id": "portrait90",
-      "name": "PORTRAIT 90",
+      "name": "PORTRAIT",
+      "character": "glatt, gleichmäßig bis zum Rand",
       "focalLength": 90,
       "contrast": 0.95,
       "microcontrast": 0.1,
@@ -89,6 +94,7 @@
     {
       "id": "neutral",
       "name": "NEUTRAL",
+      "character": "ohne eigenen Charakter",
       "focalLength": 0,
       "contrast": 1,
       "microcontrast": 0,

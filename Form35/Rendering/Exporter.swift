@@ -40,14 +40,14 @@ enum Exporter {
         exif[kCGImagePropertyExifDateTimeOriginal] = formatter.string(from: shot.capturedAt)
         return [
             kCGImagePropertyExifDictionary: exif,
-            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "Form 35"] as [CFString: Any]
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFSoftware: "form35"] as [CFString: Any]
         ]
     }
 
     /// Die simulierten Werte als lesbarer Text, klar als Simulation gekennzeichnet.
     static func simulatedDescription(shot: ShotRecord, film: FilmProfile, lens: LensProfile) -> String {
         var parts = [
-            "Form 35 Simulation",
+            "form35 Simulation",
             "Film \(film.name) (Nennwert ISO \(film.iso))",
             "Objektivprofil \(lens.name)"
         ]

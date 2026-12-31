@@ -8,7 +8,6 @@ struct ArchiveScreen: View {
     @Environment(\.safeInsets) private var insets
 
     @State private var selection: UUID?
-    @State private var favoritesOnly = false
     @State private var zoomed = false
     @State private var showInfo = false
     @State private var share: ShareItem?
@@ -61,7 +60,13 @@ struct ArchiveScreen: View {
     }
 
     private var current: ShotRecord? {
-        library.shots.first { $0.id == selection } ?? library.shots.last
+        pagerShots.first { $0.id == selection } ?? pagerShots.last
+    }
+
+    /// Was sich durchblättern lässt. Mit Favoritenfilter nur die Favoriten; die gerade gezeigte Aufnahme
+    /// bleibt stehen, auch wenn ihr Herz eben entfernt wurde.
+    private var pagerShots: [ShotRecord] {
+        ArchiveFilter.pager(library.shots, favoritesOnly: app.archiveFavoritesOnly, keeping: selection)
     }
 
     // MARK: - Einzelbild
@@ -71,7 +76,7 @@ struct ArchiveScreen: View {
             Color.black
 
             TabView(selection: $selection) {
-                ForEach(library.shots) { shot in
+                ForEach(pagerShots) { shot in
                     ShotPage(shot: shot, onTap: {
                         withAnimation(Motion.fade) { app.chromeHidden.toggle() }
                     }, onZoomChange: { value in
@@ -98,14 +103,15 @@ struct ArchiveScreen: View {
     }
 
     private func pagerChrome(_ shot: ShotRecord) -> some View {
-        let index = (library.shots.firstIndex { $0.id == shot.id } ?? 0) + 1
+        let shots = pagerShots
+        let index = (shots.firstIndex { $0.id == shot.id } ?? 0) + 1
         return VStack(spacing: 0) {
             HStack {
                 glyph("chevron.left", label: "Zur Kachelansicht") {
                     app.archiveGrid = true
                 }
                 Spacer()
-                TagLabel(text: String(format: "%03d / %03d", index, library.shots.count))
+                TagLabel(text: (app.archiveFavoritesOnly ? "Favoriten  " : "") + String(format: "%03d / %03d", index, shots.count))
                     .padding(.trailing, Spacing.s)
             }
             .padding(.top, insets.top + MenuBar.height + Spacing.xxs)
@@ -184,7 +190,7 @@ struct ArchiveScreen: View {
 
     private var gridShots: [ShotRecord] {
         // Neueste zuerst.
-        Array(library.shots.filter { !favoritesOnly || $0.favorite }.reversed())
+        Array(library.shots.filter { !app.archiveFavoritesOnly || $0.favorite }.reversed())
     }
 
     private var grid: some View {
@@ -195,8 +201,8 @@ struct ArchiveScreen: View {
                     .foregroundStyle(theme.dim)
                     .contentTransition(.numericText())
                 Spacer()
-                gridGlyph(favoritesOnly ? "heart.fill" : "heart", label: "Nur Favoriten") {
-                    withAnimation(Motion.quick) { favoritesOnly.toggle() }
+                gridGlyph(app.archiveFavoritesOnly ? "heart.fill" : "heart", label: "Nur Favoriten") {
+                    withAnimation(Motion.quick) { app.archiveFavoritesOnly.toggle() }
                 }
                 Menu {
                     Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
@@ -268,7 +274,7 @@ struct ArchiveScreen: View {
 
     /// Löscht die Aufnahme und zeigt danach die benachbarte.
     private func delete(_ shot: ShotRecord) {
-        let shots = library.shots
+        let shots = pagerShots
         let index = shots.firstIndex { $0.id == shot.id } ?? 0
         let neighbour = index + 1 < shots.count ? shots[index + 1].id : (index > 0 ? shots[index - 1].id : nil)
         Task {
@@ -317,7 +323,7 @@ struct ArchiveScreen: View {
     private func exportSheet(pdf: Bool) {
         guard let developer = app.developer else { return }
         let shots = Array(gridShots.reversed())
-        let title = "form 35    " + Date().formatted(date: .numeric, time: .omitted) + (favoritesOnly ? "    Favoriten" : "")
+        let title = "form 35    " + Date().formatted(date: .numeric, time: .omitted) + (app.archiveFavoritesOnly ? "    Favoriten" : "")
         let name = "form35-kontaktbogen." + (pdf ? "pdf" : "jpg")
         let profiles = library.profiles
         busy = true
@@ -467,6 +473,14 @@ private struct ShotInfo: View {
 
 /// Suche und Favoritenfilter über Aufnahmen, ohne Oberfläche.
 enum ArchiveFilter {
+    /// Die Aufnahmen zum Durchblättern. Mit Favoritenfilter nur Favoriten und die gerade gezeigte Aufnahme;
+    /// gibt es keinen Favoriten, bleibt alles sichtbar, damit das Archiv nie leer erscheint.
+    static func pager(_ shots: [ShotRecord], favoritesOnly: Bool, keeping current: UUID?) -> [ShotRecord] {
+        guard favoritesOnly else { return shots }
+        let favorites = shots.filter { $0.favorite || $0.id == current }
+        return favorites.isEmpty ? shots : favorites
+    }
+
     static func apply(_ shots: [ShotRecord], query: String, favoritesOnly: Bool, rollNumber: Int,
                       filmName: (String) -> String, lensName: (String) -> String) -> [ShotRecord] {
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()

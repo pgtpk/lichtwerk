@@ -76,6 +76,8 @@ struct LensProfile: Codable, Hashable, Identifiable, Sendable {
     var chromaticAberration: Double
     var edgeSoftness: Double
     var transmission: [Double]
+    /// Kurze Beschreibung des Charakters. Die Brennweite wählt der Leuchtrahmen, nicht das Objektiv.
+    var character: String? = nil
 
     static let neutral = LensProfile(
         id: "neutral", name: "NEUTRAL", focalLength: 0, contrast: 1, microcontrast: 0, vignetting: 0,

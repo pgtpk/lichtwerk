@@ -7,8 +7,8 @@ enum Palette {
     static let gunmetal = Color(hex: 0x383A38)
     static let ivory = Color(hex: 0xEFECE3)
     static let silver = Color(hex: 0xA6A7A2)
-    /// Nur für Warnungen und Markierungen.
-    static let signalRed = Color(hex: 0xC52B23)
+    /// Das Rot des Logos: Anzeigen im Leuchtrahmen, Markierung in der Leiste, Warnungen.
+    static let signalRed = Color(hex: 0xC53C3B)
     static let paper = Color(hex: 0xE9E4D8)
     static let brass = Color(hex: 0xAE9464)
 }

@@ -135,7 +135,7 @@ struct RootView: View {
     }
 }
 
-/// Die Leiste: drei Bereiche mit gleitender Markierung, rechts der eingelegte Film als Taste für das Filmmenü.
+/// Die Leiste: drei Bereiche mit gleitender roter Markierung, rechts ein Pfeil für das Filmmenü.
 /// Sie trägt ihren eigenen Hintergrund und bleibt deshalb über jedem Bild lesbar.
 struct MenuBar: View {
     static let height: CGFloat = 44
@@ -160,14 +160,14 @@ struct MenuBar: View {
                     } label: {
                         Text(tab.title)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(selected ? ink : dim)
+                            .foregroundStyle(selected ? Palette.ivory : dim)
                             .lineLimit(1)
                             .padding(.horizontal, 11)
                             .frame(height: 30)
                             .background {
                                 if selected {
                                     Capsule()
-                                        .fill(ink.opacity(0.14))
+                                        .fill(Palette.signalRed)
                                         .matchedGeometryEffect(id: "marker", in: marker)
                                 }
                             }
@@ -187,20 +187,12 @@ struct MenuBar: View {
             Button {
                 withAnimation(Motion.settle) { app.filmDrawerOpen = true }
             } label: {
-                HStack(spacing: 6) {
-                    Text(app.library.film.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Palette.brass)
-                }
-                .foregroundStyle(ink)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(plate)
-                .clipShape(Capsule())
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Palette.signalRed)
+                    .frame(width: 36, height: 36)
+                    .background(plate)
+                    .clipShape(Circle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("Film: \(app.library.film.name)")

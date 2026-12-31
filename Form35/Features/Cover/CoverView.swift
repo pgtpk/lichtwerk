@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Startseite: Leuchtrahmen und Messfeld zeichnen sich, darunter die kursive Wortmarke. Antippen öffnet die Kamera.
+/// Startseite: das Zeichen auf rotem Grund, darüber der Leuchtrahmen, darunter die Wortmarke. Antippen öffnet die Kamera.
 struct CoverView: View {
     let onOpen: () -> Void
     @State private var drawn = false
@@ -8,87 +8,104 @@ struct CoverView: View {
 
     var body: some View {
         ZStack {
-            Palette.carbon.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                CoverMark(progress: drawn ? 1 : 0)
-                    .aspectRatio(393.0 / 470.0, contentMode: .fit)
+            Palette.signalRed.ignoresSafeArea()
+            VStack(spacing: 36) {
+                LogoEmblem(progress: drawn ? 1 : 0)
+                    .frame(width: 236, height: 236)
                 LogoShape()
                     .fill(Palette.ivory)
                     .aspectRatio(LogoShape.aspectRatio, contentMode: .fit)
-                    .frame(height: 64)
+                    .frame(height: 38)
                     .opacity(drawn ? 1 : 0)
-                    .offset(y: drawn ? 0 : 14)
-                    .padding(.horizontal, 28)
-                Spacer(minLength: 0)
+                    .offset(y: drawn ? 0 : 10)
             }
+            .offset(y: -24)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Form 35")
+        .accessibilityLabel("form35")
         .accessibilityHint("Öffnet die Kamera")
         .accessibilityAddTraits(.isButton)
         .task {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 1.4)) { drawn = true }
-            try? await Task.sleep(for: .seconds(2.4))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 1.2)) { drawn = true }
+            try? await Task.sleep(for: .seconds(2.2))
             onOpen()
         }
     }
 }
 
-/// Die Zeichnung der Startseite in einem Raster von 393 × 470 Punkten.
-private struct CoverMark: View {
+/// Das Zeichen mit Leuchtrahmen, im Raster des App-Icons (1024 Einheiten).
+/// Der Rahmen ist auf Rot hell und auf der Scheibe rot.
+struct LogoEmblem: View {
     var progress: CGFloat
 
     var body: some View {
-        ZStack {
-            CoverShape(part: .baseline)
-                .trim(from: 0, to: progress)
-                .stroke(Palette.ivory.opacity(0.16), lineWidth: 1)
-            CoverShape(part: .circle)
-                .trim(from: 0, to: progress)
-                .stroke(Palette.ivory.opacity(0.38), lineWidth: 1)
-            CoverShape(part: .frame)
-                .trim(from: 0, to: progress)
-                .stroke(Palette.ivory, lineWidth: 1.5)
-            CoverShape(part: .patch)
-                .trim(from: 0, to: progress)
-                .stroke(Palette.brass, lineWidth: 1.5)
+        GeometryReader { proxy in
+            let k = min(proxy.size.width, proxy.size.height) / 1024
+            let disc = CGRect(x: 209 * k, y: 211 * k, width: 606 * k, height: 606 * k)
+            let style = StrokeStyle(lineWidth: 13 * k, lineCap: .butt, lineJoin: .miter)
+            ZStack {
+                LogoMark()
+                    .fill(Palette.ivory)
+                    .frame(width: disc.width, height: disc.height)
+                    .position(x: disc.midX, y: disc.midY)
+                    .scaleEffect(0.94 + 0.06 * progress)
+                    .opacity(Double(progress))
+                LogoFrame()
+                    .trim(from: 0, to: progress)
+                    .stroke(Palette.ivory, style: style)
+                LogoFrame()
+                    .trim(from: 0, to: progress)
+                    .stroke(Palette.signalRed, style: style)
+                    .mask {
+                        LogoMark()
+                            .frame(width: disc.width, height: disc.height)
+                            .position(x: disc.midX, y: disc.midY)
+                    }
+            }
         }
+        .aspectRatio(1, contentMode: .fit)
     }
 }
 
-private struct CoverShape: Shape {
-    enum Part { case baseline, circle, frame, patch }
-    let part: Part
+/// Das Zeichen: eine Scheibe, schräg geteilt.
+struct LogoMark: Shape {
+    /// Neigung des Schnitts gegen die Waagerechte, in Grad. Rechts liegt er höher.
+    static let tilt: Double = -22
+    /// Breite des Schnitts, bezogen auf den Radius.
+    static let gap: CGFloat = 0.1
 
     func path(in rect: CGRect) -> Path {
-        let k = rect.width / 393
+        let radius = min(rect.width, rect.height) / 2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let disc = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        let height = radius * Self.gap
+        let cut = Path(CGRect(x: -radius * 2, y: -height / 2, width: radius * 4, height: height))
+            .applying(CGAffineTransform(translationX: center.x, y: center.y).rotated(by: Self.tilt * .pi / 180))
+        return disc.subtracting(cut)
+    }
+}
+
+/// Leuchtrahmen des Zeichens: vier Ecken und vier Mittelmarken im Kleinbildformat.
+private struct LogoFrame: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 1024
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        let lines: [[(CGFloat, CGFloat)]] = [
+            [(381.5, 163.5), (279.5, 163.5), (279.5, 259)],
+            [(642.5, 163.5), (744.5, 163.5), (744.5, 259)],
+            [(381.5, 861.5), (279.5, 861.5), (279.5, 766)],
+            [(642.5, 861.5), (744.5, 861.5), (744.5, 766)],
+            [(484, 163.5), (540, 163.5)],
+            [(484, 861.5), (540, 861.5)],
+            [(279.5, 484), (279.5, 540)],
+            [(744.5, 484), (744.5, 540)]
+        ]
         var path = Path()
-        switch part {
-        case .baseline:
-            path.move(to: p(0, 262))
-            path.addLine(to: p(393, 262))
-        case .circle:
-            path.addArc(center: p(196.5, 262), radius: 150 * k, startAngle: .degrees(-90), endAngle: .degrees(270), clockwise: false)
-        case .frame:
-            let lines: [[(CGFloat, CGFloat)]] = [
-                [(146, 127), (106.5, 127), (106.5, 167)],
-                [(247, 127), (286.5, 127), (286.5, 167)],
-                [(146, 397), (106.5, 397), (106.5, 357)],
-                [(247, 397), (286.5, 397), (286.5, 357)],
-                [(186.5, 127), (206.5, 127)],
-                [(186.5, 397), (206.5, 397)],
-                [(106.5, 252), (106.5, 272)],
-                [(286.5, 252), (286.5, 272)]
-            ]
-            for line in lines {
-                path.move(to: p(line[0].0, line[0].1))
-                for point in line.dropFirst() { path.addLine(to: p(point.0, point.1)) }
-            }
-        case .patch:
-            path.addRect(CGRect(origin: p(174.5, 247), size: CGSize(width: 44 * k, height: 30 * k)))
+        for line in lines {
+            path.move(to: p(line[0].0, line[0].1))
+            for point in line.dropFirst() { path.addLine(to: p(point.0, point.1)) }
         }
         return path
     }

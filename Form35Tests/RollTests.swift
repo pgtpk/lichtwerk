@@ -207,8 +207,8 @@ final class ExportTests: XCTestCase {
 
     func testContactSheetHasContent() throws {
         let frames = try (1...8).map { ContactSheetRenderer.Frame(number: $0, image: try image(), favorite: $0 == 3, caption: "MONO 400") }
-        XCTAssertGreaterThan(ContactSheetRenderer.jpeg(title: "Form 35", frames: frames).count, 2000)
-        let pdf = ContactSheetRenderer.pdf(title: "Form 35", frames: frames)
+        XCTAssertGreaterThan(ContactSheetRenderer.jpeg(title: "form35", frames: frames).count, 2000)
+        let pdf = ContactSheetRenderer.pdf(title: "form35", frames: frames)
         XCTAssertEqual(String(decoding: pdf.prefix(4), as: UTF8.self), "%PDF")
         XCTAssertEqual(ContactSheetRenderer.size(frameCount: 8).height, ContactSheetRenderer.size(frameCount: 12).height)
         XCTAssertGreaterThan(ContactSheetRenderer.size(frameCount: 13).height, ContactSheetRenderer.size(frameCount: 12).height)

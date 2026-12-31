@@ -31,6 +31,8 @@ final class AppModel {
     var archiveShotID: UUID?
     /// Kachelansicht statt Einzelbild.
     var archiveGrid = false
+    /// Das Archiv zeigt nur Favoriten, in den Kacheln wie beim Blättern.
+    var archiveFavoritesOnly = false
     /// Im Archiv blendet ein Tipp auf das Bild alle Bedienelemente aus.
     var chromeHidden = false
 
@@ -90,6 +92,8 @@ final class AppModel {
 
     func openInArchive(_ shot: ShotRecord?) {
         archiveShotID = shot?.id
+        // Eine Aufnahme, die kein Favorit ist, wäre im Favoritenfilter nicht zu sehen.
+        if shot?.favorite != true { archiveFavoritesOnly = false }
         archiveGrid = false
         chromeHidden = false
         tab = .archive

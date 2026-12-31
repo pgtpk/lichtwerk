@@ -33,8 +33,8 @@ struct ViewfinderScreen: View {
     @State private var focusPoint: CGPoint?
     @State private var focusTick = 0
 
-    /// Griff 18, Wertezeile 34, Brennweiten 44, Auslöser 96.
-    private let controlsHeight: CGFloat = 192
+    /// Griff 18, Brennweiten 44, Auslöser 96.
+    private let controlsHeight: CGFloat = 158
     private let panelHeight: CGFloat = 520
 
     private struct IdleKey: Hashable {
@@ -50,7 +50,7 @@ struct ViewfinderScreen: View {
             || model.longExposure != nil || model.isCapturing || app.tab != .camera
     }
 
-    /// Ob Wertezeile, Brennweiten, Marken und Info-Icons zu sehen sind. Auslöser, Archiv und Kamerawechsel bleiben immer.
+    /// Ob die Anzeigen im Leuchtrahmen, Kamerawechsel, Brennweiten und Licht zu sehen sind. Der Auslöser bleibt immer.
     private var secondaryVisible: Bool { !overlaysHidden && !(clean && idle) }
 
     private var infoWanted: Bool { showLocation || showGolden || showBlue || showSun }
@@ -72,12 +72,15 @@ struct ViewfinderScreen: View {
             let viewport = CGRect(x: 0, y: top, width: size.width, height: max(size.height - top - bottom, 1))
             let travel = panelHeight + insets.bottom
             let panelOffset = panelOpen ? min(max(0, drag), travel) : max(0, travel + min(0, drag))
+            let state = previewState(viewport: viewport, size: size)
+            let frame = state.geometry
+                .fullBleed(viewAspect: size.width / max(size.height, 1), viewport: state.viewport).frame.scaled(to: size)
 
             ZStack(alignment: .top) {
                 ViewfinderView(
                     renderer: app.renderer,
                     isLive: model.phase == .running || model.phase == .starting,
-                    state: previewState(viewport: viewport, size: size),
+                    state: state,
                     showOverlays: !overlaysHidden,
                     showGrid: showGrid,
                     onCapture: shoot
@@ -97,20 +100,12 @@ struct ViewfinderScreen: View {
                     .opacity(blackout ? 1 : 0)
                     .allowsHitTesting(false)
 
-                tags
-                    .frame(width: viewport.width, height: viewport.height)
-                    .offset(y: viewport.minY)
-                    .opacity(secondaryVisible ? 1 : 0)
-                    .allowsHitTesting(false)
+                frameInfo
+                    .padding(8)
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
 
-                InfoBar(detail: $infoDetail)
-                    .padding(.horizontal, Spacing.s)
-                    .frame(width: viewport.width, alignment: .leading)
-                    .offset(y: viewport.minY + 44)
-                    .opacity(secondaryVisible || (infoAlways && !overlaysHidden) ? 1 : 0)
-                    .allowsHitTesting(secondaryVisible || (infoAlways && !overlaysHidden))
-
-                LensFlash(name: app.library.lens.name, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
+                LensFlash(name: app.library.lens.name, character: app.library.lens.character, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
                     .frame(width: viewport.width, height: viewport.height)
                     .offset(y: viewport.minY)
                     .allowsHitTesting(false)
@@ -129,7 +124,7 @@ struct ViewfinderScreen: View {
                 if model.manualFocus {
                     focusRuler
                         .frame(width: viewport.width - 32, height: 46)
-                        .offset(y: viewport.maxY - 46 - 48)
+                        .offset(y: viewport.maxY - 46 - 2)
                         .transition(.opacity)
                 }
 
@@ -263,22 +258,44 @@ struct ViewfinderScreen: View {
             }
     }
 
-    private var tags: some View {
-        VStack {
-            HStack {
-                TagLabel(text: app.library.lens.name)
-                Spacer()
-                TagLabel(text: app.library.counterText)
-                    .accessibilityLabel("\(app.library.shots.count) Aufnahmen")
+    /// Die Anzeigen im Leuchtrahmen: oben Info-Icons und Kamerawechsel, unten in Rot die Werte der Aufnahme.
+    /// Sie liegen nur im Sucher und kommen nie ins Bild.
+    private var frameInfo: some View {
+        let infoVisible = secondaryVisible || (infoAlways && !overlaysHidden)
+        return VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                InfoBar(detail: $infoDetail)
+                    .opacity(infoVisible ? 1 : 0)
+                    .allowsHitTesting(infoVisible)
+                Spacer(minLength: 0)
+                Button {
+                    touched()
+                    Task { await model.flip() }
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Palette.ivory)
+                        .frame(width: 36, height: 30)
+                        .background(Palette.carbon.opacity(0.55))
+                        .clipShape(Capsule())
+                        .frame(width: Spacing.touch, height: 36, alignment: .topTrailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScale())
+                .opacity(secondaryVisible ? 1 : 0)
+                .allowsHitTesting(secondaryVisible)
+                .accessibilityLabel(model.setup.position == .back ? "Zur Frontkamera wechseln" : "Zur Rückkamera wechseln")
             }
-            Spacer()
-            HStack {
-                TagLabel(text: focalText)
-                Spacer()
-                if let status = statusText { TagLabel(text: status) }
-            }
+            Spacer(minLength: 0)
+            FrameReadout(
+                duration: model.displayedShutter, iso: model.reading.iso, offset: model.meterOffset, mode: model.mode,
+                focal: focalText, status: statusText, lens: app.library.lens.name
+            )
+            // Im manuellen Fokus liegt das Lineal am unteren Rand; die Werte rücken darüber.
+            .padding(.bottom, model.manualFocus ? 14 : 0)
+            .opacity(secondaryVisible ? 1 : 0)
+            .allowsHitTesting(false)
         }
-        .padding(Spacing.s)
     }
 
     private var focalText: String {
@@ -303,7 +320,7 @@ struct ViewfinderScreen: View {
         switch model.phase {
         case .denied:
             VStack(spacing: Spacing.m) {
-                Text("Form 35 braucht Zugriff auf die Kamera.")
+                Text("form35 braucht Zugriff auf die Kamera.")
                     .font(Typography.value)
                     .foregroundStyle(Palette.ivory)
                 Button("Einstellungen öffnen") {
@@ -341,19 +358,6 @@ struct ViewfinderScreen: View {
                 .accessibilityLabel("Technische Einstellungen einblenden")
                 .opacity(secondaryVisible ? 1 : 0)
 
-            Button { setPanel(true) } label: {
-                ControlSummary(
-                    duration: model.displayedShutter, iso: model.reading.iso,
-                    offset: model.meterOffset, mode: model.mode
-                )
-                .frame(height: 34)
-            }
-            .buttonStyle(.plain)
-            .opacity(secondaryVisible ? 1 : 0)
-            .allowsHitTesting(secondaryVisible)
-            .accessibilityLabel("Belichtung")
-            .accessibilityValue("\(ExposureFormat.shutter(model.displayedShutter)), ISO \(ExposureFormat.iso(model.reading.iso)), \(model.mode.title)")
-
             HStack(spacing: 0) {
                 TorchButton()
                 Spacer(minLength: 0)
@@ -372,25 +376,8 @@ struct ViewfinderScreen: View {
             .opacity(secondaryVisible ? 1 : 0)
             .allowsHitTesting(secondaryVisible)
 
-            HStack {
-                SideButton(label: "Letzte Aufnahme im Archiv", action: openLast) {
-                    if let shot = app.library.shots.last {
-                        DevelopedImage(shot: shot, maxLongSide: 160, fill: true)
-                    }
-                }
-                Spacer()
-                ShutterButton(action: shoot)
-                Spacer()
-                SideButton(label: model.setup.position == .back ? "Zur Frontkamera wechseln" : "Zur Rückkamera wechseln", action: {
-                    Task { await model.flip() }
-                }) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Palette.ivory)
-                }
-            }
-            .padding(.horizontal, 44)
-            .frame(maxHeight: .infinity)
+            ShutterButton(action: shoot)
+                .frame(maxHeight: .infinity)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(panelDrag(opening: true))
@@ -403,12 +390,13 @@ struct ViewfinderScreen: View {
         guard app.tab == .camera, !app.filmDrawerOpen, model.phase == .running, !model.isCapturing else { return }
         blackout = true
         withAnimation(.easeOut(duration: 0.22).delay(0.06)) { blackout = false }
-        Task { await model.capture() }
-    }
-
-    private func openLast() {
-        guard !app.library.shots.isEmpty else { return }
-        withAnimation(Motion.settle) { app.openInArchive(nil) }
+        Task {
+            let known = Set(app.library.shots.map(\.id))
+            await model.capture()
+            // Nach der Aufnahme zeigt das Archiv das neue Bild; bei zwei Kameras das der gewählten.
+            guard app.tab == .camera, let shot = app.library.shots.first(where: { !known.contains($0.id) }) else { return }
+            withAnimation(Motion.settle) { app.openInArchive(shot) }
+        }
     }
 
     private func setPanel(_ open: Bool) {
@@ -443,6 +431,7 @@ struct ViewfinderScreen: View {
 /// Zeigt nach dem Wischen kurz den Namen des Objektivs und seine Stelle in der Reihe.
 private struct LensFlash: View {
     let name: String
+    let character: String?
     let index: Int
     let count: Int
     let trigger: Int
@@ -454,6 +443,11 @@ private struct LensFlash: View {
                 .font(.system(size: 17, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(Palette.ivory)
+            if let character {
+                Text(character)
+                    .font(Typography.label)
+                    .foregroundStyle(Palette.ivory.opacity(0.7))
+            }
             HStack(spacing: 6) {
                 ForEach(0..<max(count, 1), id: \.self) { dot in
                     Circle()
@@ -471,7 +465,7 @@ private struct LensFlash: View {
         .task(id: trigger) {
             guard trigger > 0 else { return }
             withAnimation(Motion.quick) { visible = true }
-            try? await Task.sleep(for: .seconds(1.1))
+            try? await Task.sleep(for: .seconds(1.6))
             withAnimation(Motion.fade) { visible = false }
         }
         .accessibilityHidden(true)
@@ -582,30 +576,55 @@ struct IconToggle: View {
     }
 }
 
-/// Kompakte Wertezeile: Zeit, ISO, Belichtungsmesser, Modus.
-private struct ControlSummary: View {
+/// Die Werte der Aufnahme im Leuchtrahmen, im Rot des Logos: Zeit, ISO, Belichtungsmesser und Modus,
+/// darunter Brennweite mit Auflösung links und das Objektiv rechts.
+private struct FrameReadout: View {
     let duration: Double
     let iso: Float
     let offset: Double
     let mode: ExposureMode
-    @Environment(\.theme) private var theme
+    let focal: String
+    let status: String?
+    let lens: String
+
+    /// Der Belichtungsmesser zeichnet mit den Farben des Themas; hier ist alles rot.
+    private static let red = Theme(
+        body: Palette.carbon, panel: Palette.graphite, ink: Palette.signalRed, dim: Palette.signalRed,
+        line: Palette.signalRed.opacity(0.4), fill: Palette.signalRed.opacity(0.12)
+    )
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text(ExposureFormat.shutter(duration))
-                .frame(maxWidth: .infinity)
-            Text("ISO " + ExposureFormat.iso(iso))
-                .frame(maxWidth: .infinity)
-            MeterView(offset: offset)
-                .frame(maxWidth: .infinity)
-            Text(mode.title)
-                .foregroundStyle(theme.dim)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 5) {
+            HStack(spacing: 0) {
+                Text(ExposureFormat.shutter(duration))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("ISO " + ExposureFormat.iso(iso))
+                    .frame(maxWidth: .infinity)
+                MeterView(offset: offset)
+                    .frame(maxWidth: .infinity)
+                Text(mode.title)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            HStack(spacing: Spacing.xs) {
+                Text(focal)
+                Spacer(minLength: 0)
+                if let status {
+                    Text(status)
+                    Spacer(minLength: 0)
+                }
+                Text(lens)
+            }
         }
-        .font(Typography.value)
-        .foregroundStyle(theme.ink)
-        .padding(.horizontal, Spacing.m)
-        .contentShape(Rectangle())
+        .font(Typography.control)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .foregroundStyle(Palette.signalRed)
+        .environment(\.theme, Self.red)
+        // Ein feiner dunkler Saum hält das Rot auf hellen wie auf dunklen Motiven lesbar.
+        .shadow(color: Palette.carbon.opacity(0.6), radius: 1.5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Belichtung")
+        .accessibilityValue("\(ExposureFormat.shutter(duration)), ISO \(ExposureFormat.iso(iso)), \(mode.title), \(focal), Objektiv \(lens)")
     }
 }
 
