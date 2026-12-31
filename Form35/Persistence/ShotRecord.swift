@@ -42,6 +42,8 @@ struct ShotRecord: Codable, Hashable, Identifiable, Sendable {
     var camera = CameraPosition.back
     /// Verbindet die beiden Bilder einer gleichzeitigen Aufnahme mit Rück- und Frontkamera.
     var pairID: UUID?
+    /// Ort der Aufnahme. Nur gesetzt, wenn das Info-Icon „Ort“ beim Auslösen eingeschaltet war.
+    var place: PlaceStamp?
 
     /// Auflösung des Ausschnitts in Megapixeln.
     var megapixels: Double {
@@ -79,6 +81,7 @@ extension ShotRecord {
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
         camera = try c.decodeIfPresent(CameraPosition.self, forKey: .camera) ?? .back
         pairID = try c.decodeIfPresent(UUID.self, forKey: .pairID)
+        place = try c.decodeIfPresent(PlaceStamp.self, forKey: .place)
     }
 }
 

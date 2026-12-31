@@ -58,6 +58,8 @@ final class CameraModel {
 
     let haptics: Haptics
     let library: Library
+    /// Liefert den Ort für den Ortsstempel, falls der Nutzer ihn eingeschaltet hat.
+    var placeProvider: (() -> PlaceStamp?)?
     private let session: CameraSession
     private let repository: (any PhotoRepository)?
     private var pollTask: Task<Void, Never>?
@@ -404,7 +406,8 @@ final class CameraModel {
                     seed: UInt32.random(in: 1...16_000_000),
                     settings: DevelopmentSettings(filter: library.effectiveFilter, aperture: library.aperture),
                     camera: photo.camera,
-                    pairID: pairID
+                    pairID: pairID,
+                    place: placeProvider?()
                 )
                 // Erst wenn Original und Metadaten sicher auf dem Speicher liegen, zählt die Aufnahme.
                 try await repository.save(original: photo.data, record: record)

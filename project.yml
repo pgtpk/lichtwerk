@@ -24,6 +24,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSCameraUsageDescription: "Form 35 zeigt das Livebild im Sucher und nimmt Fotos auf."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Form 35 zeigt damit Ort, Sonnenstand sowie goldene und blaue Stunde im Sucher."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Form 35 sichert exportierte Bilder in deiner Fotomediathek."
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

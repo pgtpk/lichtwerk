@@ -69,6 +69,34 @@ enum Exporter {
         return data as Data
     }
 
+    /// Schreibt den Ortsstempel unten links ins Bild. Geschieht nur beim Export und nur, wenn der Nutzer es eingeschaltet hat;
+    /// das Original und die Entwicklung im Archiv bleiben ohne Stempel.
+    static func stamp(_ image: CGImage, text: String) -> CGImage {
+        let size = CGSize(width: image.width, height: image.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let stamped = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
+            let fontSize = max(11, size.width * 0.022)
+            let margin = fontSize * 1.4
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: fontSize, weight: .medium),
+                .foregroundColor: UIColor(red: 0xEF / 255, green: 0xEC / 255, blue: 0xE3 / 255, alpha: 0.92)
+            ]
+            let string = text as NSString
+            let bounds = string.size(withAttributes: attributes)
+            let plate = CGRect(
+                x: margin, y: size.height - margin - bounds.height - fontSize * 0.5,
+                width: bounds.width + fontSize, height: bounds.height + fontSize * 0.5
+            )
+            UIColor(red: 0x10 / 255, green: 0x11 / 255, blue: 0x10 / 255, alpha: 0.5).setFill()
+            UIBezierPath(roundedRect: plate, cornerRadius: fontSize * 0.4).fill()
+            string.draw(at: CGPoint(x: plate.minX + fontSize * 0.5, y: plate.minY + fontSize * 0.25), withAttributes: attributes)
+        }
+        return stamped.cgImage ?? image
+    }
+
     /// Legt die Datei im temporären Ordner ab, bereit für das Share Sheet.
     static func writeTemporary(_ data: Data, name: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("form35-export", isDirectory: true)

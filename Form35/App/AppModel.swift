@@ -39,9 +39,11 @@ final class AppModel {
     let renderer: FilmRenderer?
     let developer: Developer?
     let thumbnails = ThumbnailCache()
+    let location = LocationService()
     private let repository: (any PhotoRepository)?
 
     init() {
+        Pref.registerDefaults()
         let profiles = ProfileLibrary.load()
         let storage = try? FileStorage.appDefault()
         let repository: (any PhotoRepository)? = storage.map { FilePhotoRepository(storage: $0) }
@@ -60,6 +62,11 @@ final class AppModel {
             developer = Developer(renderer: renderer, profiles: profiles) { repository.originalURL(for: $0) }
         } else {
             developer = nil
+        }
+        // Der Ort kommt nur in die Aufnahme, wenn das Icon „Ort“ eingeschaltet ist.
+        let location = location
+        camera.placeProvider = {
+            UserDefaults.standard.bool(forKey: Pref.showLocation) ? location.place : nil
         }
     }
 

@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// Technische Einstellungen: Belichtungsmodus, Zeit, ISO und Korrektur am Einstellrad, Fokus, Licht, Sucherhilfen.
+/// Technische Einstellungen: Belichtungsmodus, Zeit, ISO, Korrektur und Blende am Einstellrad, Fokus, Licht, Sucherhilfen.
 /// Alle Werte sind auf die Grenzen begrenzt, die das Gerät meldet.
 struct TechnicalPanel: View {
     @Binding var showGrid: Bool
     @Binding var peaking: Bool
     @Binding var zebra: Bool
-    @Binding var dim: Double
-    @Binding var bodyKind: Theme.Kind
+    let openSettings: () -> Void
     let close: () -> Void
 
     @Environment(AppModel.self) private var app
@@ -79,15 +78,7 @@ struct TechnicalPanel: View {
                 }
             }
 
-            labelled("Abdunklung") {
-                Slider(value: $dim, in: 0...0.85)
-                    .tint(theme.ink)
-                    .accessibilityLabel("Abdunklung außerhalb des Rahmens")
-            }
-
-            labelled("Gehäuse") {
-                Segmented(options: Theme.Kind.allCases, title: { $0.title }, selection: $bodyKind)
-            }
+            WideButton(title: "Einstellungen", prominent: false, action: openSettings)
 
             Spacer(minLength: 0)
         }

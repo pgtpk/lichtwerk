@@ -291,13 +291,18 @@ struct ArchiveScreen: View {
         let lens = library.profiles.lens(shot.lensID)
         let roll = library.roll(for: shot)
         let longSide = min(max(shot.cropPixelSize.width, shot.cropPixelSize.height), Developer.maximumExportSide)
+        // Ortsstempel nur, wenn er eingeschaltet ist und die Aufnahme einen Ort trägt.
+        let defaults = UserDefaults.standard
+        let stampText = defaults.bool(forKey: Pref.stampOnExport)
+            ? shot.place?.text(withCoordinates: defaults.bool(forKey: Pref.showCoordinates)) : nil
         busy = true
         Task {
             let developed = await developer.image(for: shot, maxLongSide: longSide)
             let url = await Task.detached(priority: .userInitiated) { () -> URL? in
                 guard let developed else { return nil }
                 let metadata = Exporter.metadata(shot: shot, film: film, lens: lens)
-                guard let data = try? Exporter.data(image: developed.cgImage, format: format, metadata: metadata) else { return nil }
+                let image = stampText.map { Exporter.stamp(developed.cgImage, text: $0) } ?? developed.cgImage
+                guard let data = try? Exporter.data(image: image, format: format, metadata: metadata) else { return nil }
                 return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: shot, roll: roll, format: format))
             }.value
             busy = false
@@ -420,6 +425,7 @@ private struct ShotInfo: View {
                     ("Brennweite", "\(shot.focalLength) mm"),
                     ("Korrektur", ExposureFormat.stops(shot.exposureBias)),
                     ("Kamera", shot.camera.title),
+                    ("Ort", shot.place?.name ?? shot.place?.coordinateText ?? "–"),
                     ("Größe", String(format: "%.1f MP", shot.megapixels)),
                     ("Datum", shot.capturedAt.formatted(date: .numeric, time: .shortened))
                 ])

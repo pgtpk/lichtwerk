@@ -15,15 +15,52 @@ struct ViewfinderScreen: View {
     @State private var showGrid = false
     @State private var peaking = false
     @State private var zebra = false
-    @State private var dim = 0.45
     @State private var blackout = false
+    @State private var showSettings = false
+    @State private var infoDetail: InfoItem?
+    /// Aufgeräumter Sucher: Nach einer Weile ohne Berührung treten die Nebenanzeigen zurück.
+    @State private var idle = false
+    @State private var activity = 0
+    @AppStorage(Pref.dim) private var dim = 0.45
+    @AppStorage(Pref.cleanViewfinder) private var clean = true
+    @AppStorage(Pref.idleDelay) private var idleDelay = 3.0
+    @AppStorage(Pref.infoAlwaysVisible) private var infoAlways = false
+    @AppStorage(Pref.showLocation) private var showLocation = false
+    @AppStorage(Pref.showGolden) private var showGolden = false
+    @AppStorage(Pref.showBlue) private var showBlue = false
+    @AppStorage(Pref.showSun) private var showSun = false
     @State private var lensFlash = 0
     @State private var focusPoint: CGPoint?
     @State private var focusTick = 0
 
     /// Griff 18, Wertezeile 34, Brennweiten 44, Auslöser 96.
     private let controlsHeight: CGFloat = 192
-    private let panelHeight: CGFloat = 560
+    private let panelHeight: CGFloat = 520
+
+    private struct IdleKey: Hashable {
+        var activity: Int
+        var blocked: Bool
+        var enabled: Bool
+        var delay: Double
+    }
+
+    /// Solange etwas eingestellt wird oder eine Aufnahme läuft, blendet nichts aus.
+    private var idleBlocked: Bool {
+        panelOpen || showSettings || app.filmDrawerOpen || infoDetail != nil
+            || model.longExposure != nil || model.isCapturing || app.tab != .camera
+    }
+
+    /// Ob Wertezeile, Brennweiten, Marken und Info-Icons zu sehen sind. Auslöser, Archiv und Kamerawechsel bleiben immer.
+    private var secondaryVisible: Bool { !overlaysHidden && !(clean && idle) }
+
+    private var infoWanted: Bool { showLocation || showGolden || showBlue || showSun }
+
+    private func touched() {
+        activity += 1
+        if idle {
+            withAnimation(Motion.fade) { idle = false }
+        }
+    }
 
     private var model: CameraModel { app.camera }
 
@@ -50,6 +87,8 @@ struct ViewfinderScreen: View {
                     tap(at: point, size: size, viewport: viewport)
                 }
                 .gesture(lensSwipe)
+                // Jede Berührung zählt als Aktivität, ohne dem Fokus-Tipp oder dem Wisch etwas wegzunehmen.
+                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched() })
 
                 FocusMark(point: focusPoint, trigger: focusTick)
                     .allowsHitTesting(false)
@@ -61,8 +100,15 @@ struct ViewfinderScreen: View {
                 tags
                     .frame(width: viewport.width, height: viewport.height)
                     .offset(y: viewport.minY)
-                    .opacity(overlaysHidden ? 0 : 1)
+                    .opacity(secondaryVisible ? 1 : 0)
                     .allowsHitTesting(false)
+
+                InfoBar(detail: $infoDetail)
+                    .padding(.horizontal, Spacing.s)
+                    .frame(width: viewport.width, alignment: .leading)
+                    .offset(y: viewport.minY + 44)
+                    .opacity(secondaryVisible || (infoAlways && !overlaysHidden) ? 1 : 0)
+                    .allowsHitTesting(secondaryVisible || (infoAlways && !overlaysHidden))
 
                 LensFlash(name: app.library.lens.name, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
                     .frame(width: viewport.width, height: viewport.height)
@@ -99,8 +145,8 @@ struct ViewfinderScreen: View {
                     .onTapGesture { setPanel(false) }
 
                 TechnicalPanel(
-                    showGrid: $showGrid, peaking: $peaking, zebra: $zebra, dim: $dim,
-                    bodyKind: $bodyKind, close: { setPanel(false) }
+                    showGrid: $showGrid, peaking: $peaking, zebra: $zebra,
+                    openSettings: { showSettings = true }, close: { setPanel(false) }
                 )
                 .padding(.bottom, insets.bottom)
                 .frame(height: travel, alignment: .top)
@@ -113,6 +159,27 @@ struct ViewfinderScreen: View {
             }
             .animation(Motion.settle, value: model.focal)
             .animation(Motion.fade, value: model.manualFocus)
+            .animation(.easeInOut(duration: 0.5), value: secondaryVisible)
+        }
+        .task(id: IdleKey(activity: activity, blocked: idleBlocked, enabled: clean, delay: idleDelay)) {
+            let policy = IdlePolicy(enabled: clean, delay: idleDelay)
+            let started = Date()
+            guard policy.enabled, !idleBlocked else { return }
+            try? await Task.sleep(for: .seconds(policy.delay))
+            guard !Task.isCancelled, policy.shouldHide(lastActivity: started, now: Date().addingTimeInterval(0.05), blocked: idleBlocked) else { return }
+            infoDetail = nil
+            idle = true
+        }
+        .task(id: infoWanted && app.tab == .camera) {
+            // Die Ortung läuft nur, solange ein Info-Icon eingeschaltet und die Kamera zu sehen ist.
+            app.location.setActive(infoWanted && app.tab == .camera)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet(bodyKind: $bodyKind)
+                .environment(\.theme, theme)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(theme.panel)
         }
     }
 
@@ -122,7 +189,10 @@ struct ViewfinderScreen: View {
             Text("Nah")
             Ruler(
                 value: (Double(model.lensPosition) * 100).rounded() / 100, range: 0...1, step: 0.01, neutral: -1,
-                onChange: { model.setLensPosition(Float($0)) },
+                onChange: {
+                    model.setLensPosition(Float($0))
+                    touched()
+                },
                 onEnd: {}
             )
             .accessibilityLabel("Fokus, nah bis fern")
@@ -136,10 +206,18 @@ struct ViewfinderScreen: View {
         .environment(\.theme, .overImage)
     }
 
-    /// Tipp in den Sucher: im manuellen Fokus stellt er auf den Punkt scharf, sonst blendet er die Anzeigen aus oder ein.
+    /// Tipp in den Sucher. Im manuellen Fokus stellt er auf den Punkt scharf. Sonst schließt er eine offene Detailansicht;
+    /// ist der aufgeräumte Sucher aus, blendet er die Anzeigen von Hand aus oder ein.
+    /// Das Wiedereinblenden nach einer Pause übernimmt die Berührung selbst, der Fokus-Tipp bleibt davon unberührt.
     private func tap(at point: CGPoint, size: CGSize, viewport: CGRect) {
+        if infoDetail != nil {
+            infoDetail = nil
+            return
+        }
         guard model.manualFocus else {
-            withAnimation(Motion.fade) { overlaysHidden.toggle() }
+            if !clean {
+                withAnimation(Motion.fade) { overlaysHidden.toggle() }
+            }
             return
         }
         let state = previewState(viewport: viewport, size: size)
@@ -261,6 +339,7 @@ struct ViewfinderScreen: View {
         VStack(spacing: 0) {
             Button { setPanel(true) } label: { Grabber() }
                 .accessibilityLabel("Technische Einstellungen einblenden")
+                .opacity(secondaryVisible ? 1 : 0)
 
             Button { setPanel(true) } label: {
                 ControlSummary(
@@ -270,6 +349,8 @@ struct ViewfinderScreen: View {
                 .frame(height: 34)
             }
             .buttonStyle(.plain)
+            .opacity(secondaryVisible ? 1 : 0)
+            .allowsHitTesting(secondaryVisible)
             .accessibilityLabel("Belichtung")
             .accessibilityValue("\(ExposureFormat.shutter(model.displayedShutter)), ISO \(ExposureFormat.iso(model.reading.iso)), \(model.mode.title)")
 
@@ -288,6 +369,8 @@ struct ViewfinderScreen: View {
             }
             .padding(.horizontal, Spacing.s)
             .frame(height: Spacing.touch)
+            .opacity(secondaryVisible ? 1 : 0)
+            .allowsHitTesting(secondaryVisible)
 
             HStack {
                 SideButton(label: "Letzte Aufnahme im Archiv", action: openLast) {
@@ -311,6 +394,7 @@ struct ViewfinderScreen: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(panelDrag(opening: true))
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched() })
     }
 
     // MARK: - Aktionen
