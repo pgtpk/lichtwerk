@@ -1,18 +1,16 @@
 # Stand der Entwicklung
 
-## Ehrlicher Prüfstand
-
-Der Code dieser Stufe wurde in einer Umgebung ohne Xcode und ohne Swift-Compiler geschrieben.
+## Prüfstand
 
 | | Stand |
 |---|---|
-| Geschrieben | ja |
-| Kompiliert | **nein** |
-| Unit-Tests ausgeführt | **nein** (Sollwerte der Geometrietests sind unabhängig nachgerechnet) |
-| Im Simulator gestartet | **nein** |
+| Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6 für den iOS-Simulator, Swift-6-Modus, ohne Compilerwarnungen |
+| Unit-Tests | **21 von 21 bestanden** (Geometrie, Formate, Speicherung) |
+| Für das Gerät archiviert und signiert | **nein**, der TestFlight-Workflow ist noch nie gelaufen |
+| App im Simulator gestartet und bedient | **nein** |
 | Auf einem iPhone 16 geprüft | **nein** |
 
-Die Projektdatei `Lichtwerk.xcodeproj` ist von Hand erzeugt und nur auf Syntax und vollständige Verweise geprüft, nicht in Xcode geöffnet. Der erste Schritt ist deshalb: öffnen, bauen, Fehlermeldungen des Compilers zurückmelden.
+Geprüft ist damit, dass der Code baut und die Rechnungen stimmen. Ungeprüft ist alles, was man sehen oder anfassen muss: Livebild, Layout, Gesten, Aufnahme.
 
 ## Phase 1: enthalten
 
@@ -43,7 +41,6 @@ Die Projektdatei `Lichtwerk.xcodeproj` ist von Hand erzeugt und nur auf Syntax u
 - RAW. Phase 1 speichert HEIF.
 - Export in die Fotomediathek. Die Aufnahmen liegen im Dokumentenordner der App; die Bildkontrolle teilt das Original über das Share Sheet.
 - SwiftData. Phase 1 legt je Aufnahme eine JSON-Datei neben das Original. Das Repository steckt hinter einem Protokoll und wird mit den Filmrollen in Phase 4 ersetzt.
-- App-Icon. Der Katalog ist angelegt, das Bild fehlt; Xcode meldet das als Warnung.
 
 ## Am Gerät zu prüfen
 
@@ -54,8 +51,7 @@ Die Projektdatei `Lichtwerk.xcodeproj` ist von Hand erzeugt und nur auf Syntax u
 5. Greift die Belichtungskorrektur, und springt das Einstellrad sauber in die Rastung?
 6. Bleibt nach erzwungenem Beenden direkt nach dem Auslösen die Aufnahme erhalten?
 
-## Bekannte Risiken im ungeprüften Code
+## Bekannte Risiken
 
-- Swift 6 prüft Nebenläufigkeit streng. Rund um AVFoundation sind Fehlermeldungen des Compilers wahrscheinlich, die sich erst beim Bauen zeigen.
 - Das Einstellrad nutzt `scrollPosition(id:)` und `scrollTargetBehavior(.viewAligned)`; das Zusammenspiel mit der Wischgeste des Panels ist nur am Gerät zu beurteilen.
 - Bei 28 mm im Vollbild bleiben oben und unten schwarze Streifen, weil der Sensor dort kein Bild liefert.

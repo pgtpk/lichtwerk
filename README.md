@@ -19,11 +19,13 @@ Stand: **Phase 1**. Was genau implementiert, kompiliert und am Gerät geprüft i
 
 Mit einem kostenlosen Account läuft die Installation sieben Tage, danach erneut aus Xcode starten.
 
+Ohne eigenen Mac geht es über TestFlight: siehe [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
+
 Lässt sich das Projekt nicht öffnen: `brew install xcodegen && xcodegen generate` erzeugt es aus `project.yml` neu.
 
 ## Tests
 
-In Xcode ⌘U. Die Tests brauchen keine Kamera und laufen im Simulator.
+In Xcode ⌘U. Die Tests brauchen keine Kamera und laufen im Simulator. Auf GitHub baut und testet der Workflow **Build** jeden Push und jeden Pull Request.
 
 ## Aufbau
 
