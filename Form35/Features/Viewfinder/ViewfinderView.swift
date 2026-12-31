@@ -89,7 +89,7 @@ struct MetalPreview: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, @preconcurrency MTKViewDelegate {
+    final class Coordinator: NSObject, MTKViewDelegate {
         let renderer: FilmRenderer
         var state: PreviewState
         var onCapture: (() -> Void)?

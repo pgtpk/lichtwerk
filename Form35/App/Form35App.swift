@@ -73,13 +73,17 @@ struct RootView: View {
         .animation(Motion.fade, value: app.notice)
         .statusBarHidden(true)
         .task {
+            guard !AppModel.isRunningTests else {
+                coverVisible = false
+                return
+            }
             await app.library.load()
             await app.camera.start()
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                Task { await app.camera.start() }
+                if !AppModel.isRunningTests { Task { await app.camera.start() } }
             case .background:
                 app.camera.suspend()
             default:

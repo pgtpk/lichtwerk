@@ -20,6 +20,9 @@ final class AppModel {
         }
     }
 
+    /// Unter Unit-Tests startet die App weder Kamera noch Startseite; die Tests laufen im selben Prozess.
+    static let isRunningTests = NSClassFromString("XCTestCase") != nil
+
     var tab: Tab = .camera
     /// Vollbildsucher; blendet die Leiste aus.
     var fullscreen = false

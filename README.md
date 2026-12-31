@@ -1,8 +1,8 @@
 # Form 35
 
-Native iOS-Kamera für das iPhone 16. Ein digitaler Messsucher mit Leuchtrahmen für 28, 35, 50, 75 und 90 mm.
+Native iOS-Kamera für das iPhone 16: ein digitaler Messsucher mit Leuchtrahmen für 28, 35, 50, 75 und 90 mm, zwölf Filmprofilen, Filmrollen, Dunkelkammer und Archiv.
 
-Stand: **Phase 1**. Was genau implementiert, kompiliert und am Gerät geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
+Stand: **Phasen 1 bis 4**. Was genau implementiert, kompiliert und am Gerät geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
 ## Voraussetzungen
 
@@ -31,23 +31,30 @@ In Xcode ⌘U. Die Tests brauchen keine Kamera und laufen im Simulator. Auf GitH
 
 ```
 Form35/
-  App/            Einstieg, Abhängigkeiten
-  Camera/         AVCaptureSession, Fähigkeiten des Geräts, Zustand für die Oberfläche
-  Core/           Suchergeometrie, Belichtungsformate (ohne UI, ohne Kamera, voll getestet)
-  DesignSystem/   Farben, Typografie, Abstände, Bewegung, Haptik, Bedienelemente
-  Features/       Startseite, Sucher, Bildkontrolle
-  Persistence/    Originaldateien und Metadaten
-Form35Tests/   Unit-Tests
-docs/mockup/      Bedienbarer HTML-Entwurf als Gestaltungsreferenz
+  App/            Einstieg, Abhängigkeiten, Leiste der vier Bereiche
+  Camera/         AVCaptureSession, Belichtung, Fokus, Camera Control
+  Core/           Suchergeometrie, Belichtungsformate
+  Film/           Filmprofile, Entwicklungswerte, Filmmathematik, Rollen und Bibliothek
+  Rendering/      Metal-Shader, Renderer, Entwicklung, Export
+  DesignSystem/   Farben, Typografie, Abstände, Bewegung, Haptik, Bedienelemente, Logo
+  Features/       Startseite, Sucher, Films, Darkroom, Archive
+  Persistence/    Originaldateien, Metadaten, Rollen, Rezepte
+  Resources/      Filmprofile und Objektivprofile als JSON
+Form35Tests/      Unit-Tests
+docs/             Stand, Bildverarbeitung, eigene Filmprofile, TestFlight, Entwurf
 ```
+
+Weiterlesen: [Bildverarbeitung](docs/BILDVERARBEITUNG.md) · [Eigene Filmprofile](docs/FILMPROFILE.md) · [TestFlight](docs/TESTFLIGHT.md)
 
 ## Architekturentscheidungen
 
-- **Die Session lebt auf einer eigenen seriellen Queue.** `CameraSession` ist die einzige Stelle, die AVFoundation konfiguriert. Die Oberfläche spricht sie über `async`-Methoden an; `CameraModel` hält den Zustand auf dem MainActor.
-- **Die Geometrie ist reine Rechnung.** `ViewfinderGeometry` bestimmt Leuchtrahmen, sichtbaren Sensorausschnitt und gespeicherten Ausschnitt aus Brennweite und Seitenverhältnis. Normaler Sucher und Vollbild benutzen dieselbe Funktion, deshalb stimmen Rahmen und gespeichertes Bild überein.
-- **Das Original bleibt unverändert.** Gespeichert wird die Datei der Kamera in voller Sensorauflösung. Der Ausschnitt steht als normiertes Rechteck in den Metadaten und wird erst beim Anzeigen angewendet.
-- **Speichern ist atomar.** Erst das Original, dann die Metadaten, beide mit atomarem Schreiben. Eine Aufnahme gilt erst als vorhanden, wenn beides vollständig ist.
-- **Fähigkeiten werden abgefragt, nicht angenommen.** Basisbrennweite (aus dem gemeldeten Bildwinkel), größte Fotoauflösung, ISO- und Zeitbereich kommen zur Laufzeit vom Gerät.
+- **Die Session lebt auf einer eigenen seriellen Queue.** `CameraSession` ist die einzige Stelle, die AVFoundation konfiguriert. Die Oberfläche spricht sie über Methoden an; `CameraModel` hält den Zustand auf dem MainActor.
+- **Die Geometrie ist reine Rechnung.** `ViewfinderGeometry` bestimmt Leuchtrahmen, sichtbaren Sensorausschnitt und gespeicherten Ausschnitt. Sucher, Vollbild, Shader und Ablage benutzen dieselben Werte.
+- **Ein Weg für Sucher und Export.** `FilmMath.uniforms` erzeugt die Parameter, `Shaders.metal` rechnet. Es gibt keine zweite Implementierung, die abweichen könnte.
+- **Das Original bleibt unverändert.** Ausschnitt und Entwicklung stehen als Werte in den Metadaten und werden erst beim Anzeigen und Exportieren angewendet.
+- **Speichern ist atomar.** Erst das Original, dann die Metadaten. Eine Aufnahme zählt erst, wenn beides vollständig auf dem Speicher liegt.
+- **Fähigkeiten werden abgefragt, nicht angenommen.** Brennweite, Auflösung, ISO- und Zeitbereich, manueller Fokus und Camera Control kommen zur Laufzeit vom Gerät.
+- **Reale und simulierte Werte sind getrennt.** Sensor-ISO und Zeit stehen in den üblichen EXIF-Feldern, Film und Objektivprofil als gekennzeichnete Simulation im Kommentar.
 - **Keine Abhängigkeiten.** Nur Apple-Frameworks.
 
 ## Datenschutz
