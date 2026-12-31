@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "classic50",
+      "name": "CLASSIC 50",
+      "focalLength": 50,
+      "contrast": 0.95,
+      "microcontrast": 0.15,
+      "vignetting": 0.35,
+      "bloom": 0.25,
+      "distortion": 0.004,
+      "chromaticAberration": 0.0008,
+      "edgeSoftness": 0.35,
+      "transmission": [
+        1.01,
+        1,
+        0.985
+      ]
+    },
+    {
+      "id": "luminous50",
+      "name": "LUMINOUS 50",
+      "focalLength": 50,
+      "contrast": 0.88,
+      "microcontrast": 0.05,
+      "vignetting": 0.55,
+      "bloom": 0.6,
+      "distortion": 0.006,
+      "chromaticAberration": 0.0012,
+      "edgeSoftness": 0.6,
+      "transmission": [
+        1.015,
+        1,
+        0.975
+      ]
+    },
+    {
+      "id": "reportage35",
+      "name": "REPORTAGE 35",
+      "focalLength": 35,
+      "contrast": 1.05,
+      "microcontrast": 0.3,
+      "vignetting": 0.45,
+      "bloom": 0.1,
+      "distortion": -0.012,
+      "chromaticAberration": 0.0006,
+      "edgeSoftness": 0.25,
+      "transmission": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "vintage50",
+      "name": "VINTAGE 50",
+      "focalLength": 50,
+      "contrast": 0.85,
+      "microcontrast": 0.2,
+      "vignetting": 0.5,
+      "bloom": 0.35,
+      "distortion": 0.002,
+      "chromaticAberration": 0.001,
+      "edgeSoftness": 0.5,
+      "transmission": [
+        0.99,
+        1,
+        1.012
+      ]
+    },
+    {
+      "id": "portrait90",
+      "name": "PORTRAIT 90",
+      "focalLength": 90,
+      "contrast": 0.95,
+      "microcontrast": 0.1,
+      "vignetting": 0.2,
+      "bloom": 0.3,
+      "distortion": 0.003,
+      "chromaticAberration": 0.0004,
+      "edgeSoftness": 0.15,
+      "transmission": [
+        1.008,
+        1,
+        0.99
+      ]
+    },
+    {
+      "id": "neutral",
+      "name": "NEUTRAL",
+      "focalLength": 0,
+      "contrast": 1,
+      "microcontrast": 0,
+      "vignetting": 0,
+      "bloom": 0,
+      "distortion": 0,
+      "chromaticAberration": 0,
+      "edgeSoftness": 0,
+      "transmission": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

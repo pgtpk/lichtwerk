@@ -1,0 +1,189 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// Muss in Reihenfolge und Typ mit RenderUniforms in FilmMath.swift übereinstimmen.
+struct Uniforms {
+    float4 srcRect;
+    float4 sensor;
+    float4 frame;
+    float4 wbExp;
+    float4 lens;
+    float4 contrast;
+    float4 offset;
+    float4 mono;
+    float4 tone;
+    float4 shadowTint;
+    float4 highlightTint;
+    float4 grain;
+    float4 halation;
+    float4 misc;
+    float4 view;
+    float4 size;
+    float4 matrix0;
+    float4 matrix1;
+    float4 matrix2;
+};
+
+struct VertexOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+// Ein Dreieck, das den Bildschirm überdeckt. uv hat den Ursprung oben links.
+vertex VertexOut f35Vertex(uint vid [[vertex_id]]) {
+    float2 p = float2(float((vid << 1) & 2), float(vid & 2));
+    VertexOut out;
+    out.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    out.uv = float2(p.x, 1.0 - p.y);
+    return out;
+}
+
+static float2 toSource(float2 f, constant Uniforms &u) {
+    return u.srcRect.xy + (f * u.frame.zw + u.frame.xy) * u.srcRect.zw;
+}
+
+// 06 Objektiv: Verzeichnung, Farbsaum und Randunschärfe, bezogen auf die Rahmenmitte. Ergebnis linear.
+static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u, float2 uv, float &r2) {
+    float2 c = (uv - u.frame.xy) / u.frame.zw - 0.5;
+    float aspect = u.size.w;
+    float2 q = float2(c.x, c.y * aspect) / (0.5 * sqrt(1.0 + aspect * aspect));
+    r2 = dot(q, q);
+    float lod = u.lens.z * r2 * 2.5;
+    float k = 1.0 + u.lens.x * r2;
+    float ca = u.lens.y * r2;
+    float3 s;
+    s.r = src.sample(smp, toSource(c * (k + ca) + 0.5, u), level(lod)).r;
+    s.g = src.sample(smp, toSource(c * k + 0.5, u), level(lod)).g;
+    s.b = src.sample(smp, toSource(c * (k - ca) + 0.5, u), level(lod)).b;
+    return pow(max(s, 0.0), float3(2.2));
+}
+
+// Lichterauszug für Bloom und Halation, als Wurzel gespeichert.
+fragment float4 f35Highlights(VertexOut in, constant Uniforms &u [[buffer(0)]],
+                              texture2d<float> src [[texture(0)]], sampler smp [[sampler(0)]]) {
+    float r2;
+    float3 lin = lensSample(src, smp, u, in.uv, r2) * u.wbExp.a * u.wbExp.rgb;
+    float y = dot(lin, float3(0.2126, 0.7152, 0.0722));
+    float3 h = lin * smoothstep(0.5, 1.3, y);
+    return float4(sqrt(clamp(h / 4.0, 0.0, 1.0)), 1.0);
+}
+
+static float3 hiTap(texture2d<float> hi, sampler smp, float2 uv, float lod) {
+    float3 s = hi.sample(smp, uv, level(lod)).rgb;
+    return s * s * 4.0;
+}
+
+// Weicher Lichthof: Mittelpunkt plus acht Proben auf einem Ring, Radius als Anteil der Rahmenbreite.
+static float3 glow(texture2d<float> hi, sampler smp, constant Uniforms &u, float2 uv, float radius) {
+    float2 r = float2(radius * u.frame.z, radius * u.frame.z * u.size.y);
+    float lod = max(0.0, log2(max(radius * u.frame.z * u.size.z, 1.0) * 0.7));
+    float3 acc = hiTap(hi, smp, uv, lod) * 0.2;
+    for (int i = 0; i < 8; i++) {
+        float t = float(i) * 0.7854 + 0.39;
+        acc += hiTap(hi, smp, uv + float2(cos(t), sin(t)) * r, lod) * 0.1;
+    }
+    return acc;
+}
+
+static float shoulder(float v, float knee) {
+    return v < knee ? v : knee + (1.0 - knee) * tanh((v - knee) / (1.0 - knee));
+}
+
+// 10 Filmkurve: Dichtekurve über der log-Belichtung mit Fuß und Schulter. Identisch mit FilmMath.tone.
+static float3 filmCurve(float3 v, constant Uniforms &u) {
+    float3 le = log(max(v, 1e-5) / 0.18) * 0.4343 + u.offset.rgb;
+    le += u.shadowTint.a * 0.35 * (1.0 - smoothstep(-1.6, 0.0, le)) + u.highlightTint.a * 0.35 * smoothstep(0.0, 1.2, le);
+    float3 y = 0.459 * exp(1.0466 * u.contrast.rgb * le);
+    y *= 1.0 - u.mono.a * exp(-y * y / 0.045);
+    float knee = u.tone.x;
+    y = float3(shoulder(y.r, knee), shoulder(y.g, knee), shoulder(y.b, knee)) / shoulder(1.12, knee);
+    return mix(float3(u.tone.y), float3(u.tone.z), y);
+}
+
+static uint pcg(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+static float rnd(int2 p, uint seed) {
+    return float(pcg(uint(p.x) + pcg(uint(p.y) + pcg(seed)))) * (1.0 / 4294967295.0);
+}
+
+static float valueNoise(float2 x, uint seed) {
+    float2 i = floor(x);
+    float2 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    int2 p = int2(i);
+    float a = mix(rnd(p, seed), rnd(p + int2(1, 0), seed), f.x);
+    float b = mix(rnd(p + int2(0, 1), seed), rnd(p + int2(1, 1), seed), f.x);
+    return mix(a, b, f.y) * 2.0 - 1.0;
+}
+
+// 13 Korn: drei gedrehte Frequenzbänder, damit weder Raster noch Wiederholung sichtbar werden.
+static float grainLayer(float2 g, uint seed) {
+    float2x2 rot = float2x2(float2(0.8, 0.6), float2(-0.6, 0.8));
+    return valueNoise(g + 31.0, seed) * 0.62
+         + valueNoise(rot * g * 2.13 + 57.0, seed + 11u) * 0.38
+         + valueNoise(rot * rot * g * 0.43 + 83.0, seed + 23u) * 0.3;
+}
+
+fragment float4 f35Film(VertexOut in, constant Uniforms &u [[buffer(0)]],
+                        texture2d<float> src [[texture(0)]], texture2d<float> hi [[texture(1)]],
+                        sampler smp [[sampler(0)]]) {
+    float r2;
+    float3 lin = lensSample(src, smp, u, in.uv, r2);
+    float2 f = (in.uv - u.frame.xy) / u.frame.zw;
+
+    // Mikrokontrast gegen eine unscharfe Mip-Stufe
+    float3 blurred = pow(max(src.sample(smp, toSource(f, u), level(u.tone.w)).rgb, 0.0), float3(2.2));
+    lin = max(lin + (lin - blurred) * u.misc.z, 0.0);
+    float luma = dot(lin, float3(0.333));
+    float edge = fwidth(luma) / (luma + 0.05);
+
+    // 04/05 Weißabgleich und Belichtung
+    lin *= u.wbExp.a * u.wbExp.rgb;
+
+    float3 y;
+    if (u.view.w > 0.5) {
+        y = pow(clamp(lin, 0.0, 1.0), float3(1.0 / 2.2));
+    } else {
+        lin *= max(1.0 - u.lens.w * r2 * 0.8, 0.05);                                   // Vignette
+        lin += glow(hi, smp, u, in.uv, 0.012) * u.misc.y;                               // 07 Bloom
+        lin += u.halation.rgb * dot(glow(hi, smp, u, in.uv, u.misc.x), float3(0.6, 0.3, 0.1)) * u.halation.a; // 08 Halation
+
+        // 09 Spektrale Näherung
+        float3 c = max(float3(dot(u.matrix0.xyz, lin), dot(u.matrix1.xyz, lin), dot(u.matrix2.xyz, lin)), 0.0);
+        if (u.contrast.a > 0.5) { c = float3(dot(lin, u.mono.rgb)); }
+
+        y = filmCurve(c, u);
+        float L = dot(y, float3(0.2126, 0.7152, 0.0722));
+        if (u.contrast.a < 0.5) { y = mix(float3(L), y, u.offset.a); }
+        y += u.shadowTint.rgb * (1.0 - smoothstep(0.0, 0.5, L)) + u.highlightTint.rgb * smoothstep(0.5, 1.0, L);
+
+        // Korn in Rahmenkoordinaten: gleiche sichtbare Größe in Sucher und Export
+        float cells = min(u.grain.y, u.size.x);
+        float2 g = f * float2(cells, cells * u.size.w);
+        uint seed = uint(u.misc.w);
+        float mono = grainLayer(g, seed);
+        float3 gr = float3(mono);
+        if (u.grain.z < 0.99) {
+            float3 perChannel = float3(grainLayer(g, seed + 101u), grainLayer(g, seed + 202u), grainLayer(g, seed + 303u));
+            gr = mix(perChannel, gr, u.grain.z);
+        }
+        float weight = mix(1.0, 4.0 * L * (1.0 - L), u.grain.w);
+        y += gr * u.grain.x * clamp(u.size.x / u.grain.y, 0.35, 1.0) * (0.25 + 0.75 * weight);
+    }
+
+    // Sucherhilfen
+    float L2 = dot(y, float3(0.2126, 0.7152, 0.0722));
+    if (u.view.y > 0.5 && edge > 0.3) { y = float3(0.68, 0.58, 0.39); }
+    if (u.view.z > 0.5 && L2 > 0.96 && fmod(in.position.x + in.position.y, 10.0) < 5.0) { y = float3(0.08); }
+    float2 inFrame = step(float2(0.0), f) * step(f, float2(1.0));
+    y *= mix(1.0 - u.view.x, 1.0, inFrame.x * inFrame.y);
+    float2 sv = (toSource(f, u) - u.sensor.xy) / u.sensor.zw;
+    float2 inSensor = step(float2(0.0), sv) * step(sv, float2(1.0));
+    y *= inSensor.x * inSensor.y;
+
+    return float4(clamp(y, 0.0, 1.0), 1.0);
+}

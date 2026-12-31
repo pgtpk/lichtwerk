@@ -1,0 +1,773 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "mono25",
+      "name": "MONO 25",
+      "type": "bw",
+      "iso": 25,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.3,
+        1.3,
+        1.3
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.45,
+      "shoulder": 0.8,
+      "blackPoint": 0,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.22,
+        0.58,
+        0.2
+      ],
+      "shadowTint": [
+        0,
+        0,
+        0
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.012,
+        "size": 0.55,
+        "densityResponse": 0.8,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.01,
+        "intensity": 0.12,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "mono100",
+      "name": "MONO 100",
+      "type": "bw",
+      "iso": 100,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.18,
+        1.18,
+        1.18
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.35,
+      "shoulder": 0.75,
+      "blackPoint": 0,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        0,
+        0,
+        0
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.028,
+        "size": 0.8,
+        "densityResponse": 0.8,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.012,
+        "intensity": 0.18,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "mono400",
+      "name": "MONO 400",
+      "type": "bw",
+      "iso": 400,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.12,
+        1.12,
+        1.12
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.4,
+      "shoulder": 0.7,
+      "blackPoint": 0.01,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.34,
+        0.44,
+        0.22
+      ],
+      "shadowTint": [
+        0,
+        0,
+        0
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.055,
+        "size": 1.2,
+        "densityResponse": 0.7,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.016,
+        "intensity": 0.3,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "silver400",
+      "name": "SILVER 400",
+      "type": "bw",
+      "iso": 400,
+      "baseExposureOffset": 0,
+      "contrast": [
+        0.95,
+        0.95,
+        0.95
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.15,
+      "shoulder": 0.6,
+      "blackPoint": 0.03,
+      "whitePoint": 0.97,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.28,
+        0.52,
+        0.2
+      ],
+      "shadowTint": [
+        0,
+        0,
+        0
+      ],
+      "highlightTint": [
+        0.01,
+        0.004,
+        -0.008
+      ],
+      "grain": {
+        "amplitude": 0.05,
+        "size": 1.35,
+        "densityResponse": 0.5,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.018,
+        "intensity": 0.25,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "noir1600",
+      "name": "NOIR 1600",
+      "type": "bw",
+      "iso": 1600,
+      "baseExposureOffset": -0.3,
+      "contrast": [
+        1.38,
+        1.38,
+        1.38
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.7,
+      "shoulder": 0.72,
+      "blackPoint": 0,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.46,
+        0.4,
+        0.14
+      ],
+      "shadowTint": [
+        0,
+        0,
+        0
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.1,
+        "size": 1.8,
+        "densityResponse": 0.6,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.022,
+        "intensity": 0.45,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "berlin3200",
+      "name": "BERLIN 3200",
+      "type": "bw",
+      "iso": 3200,
+      "baseExposureOffset": 0,
+      "contrast": [
+        0.98,
+        0.98,
+        0.98
+      ],
+      "channelOffset": [
+        0,
+        0,
+        0
+      ],
+      "toe": 0.1,
+      "shoulder": 0.55,
+      "blackPoint": 0.055,
+      "whitePoint": 0.95,
+      "colorMatrix": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "saturation": 1,
+      "monoWeights": [
+        0.38,
+        0.42,
+        0.2
+      ],
+      "shadowTint": [
+        -0.004,
+        0,
+        0.008
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.14,
+        "size": 2.3,
+        "densityResponse": 0.3,
+        "channelCorrelation": 1
+      },
+      "halation": {
+        "radius": 0.03,
+        "intensity": 0.7,
+        "color": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "chrome64",
+      "name": "CHROME 64",
+      "type": "color",
+      "iso": 64,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.32,
+        1.28,
+        1.25
+      ],
+      "channelOffset": [
+        0.01,
+        0,
+        -0.01
+      ],
+      "toe": 0.5,
+      "shoulder": 0.82,
+      "blackPoint": 0,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.12,
+        -0.08,
+        -0.04,
+        -0.05,
+        1.08,
+        -0.03,
+        -0.02,
+        -0.1,
+        1.12
+      ],
+      "saturation": 1.28,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        -0.01,
+        0,
+        0.015
+      ],
+      "highlightTint": [
+        0.01,
+        0.004,
+        -0.004
+      ],
+      "grain": {
+        "amplitude": 0.018,
+        "size": 0.6,
+        "densityResponse": 0.8,
+        "channelCorrelation": 0.5
+      },
+      "halation": {
+        "radius": 0.012,
+        "intensity": 0.12,
+        "color": [
+          1,
+          0.4,
+          0.2
+        ]
+      },
+      "pushResponse": 0.12
+    },
+    {
+      "id": "color160",
+      "name": "COLOR 160",
+      "type": "color",
+      "iso": 160,
+      "baseExposureOffset": 0.15,
+      "contrast": [
+        0.92,
+        0.92,
+        0.9
+      ],
+      "channelOffset": [
+        0.01,
+        0,
+        -0.005
+      ],
+      "toe": 0.1,
+      "shoulder": 0.58,
+      "blackPoint": 0.03,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.04,
+        -0.02,
+        -0.02,
+        -0.02,
+        1.02,
+        0,
+        0,
+        -0.03,
+        1.03
+      ],
+      "saturation": 0.88,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        0.004,
+        0.006,
+        0
+      ],
+      "highlightTint": [
+        0.012,
+        0.004,
+        -0.01
+      ],
+      "grain": {
+        "amplitude": 0.03,
+        "size": 0.9,
+        "densityResponse": 0.6,
+        "channelCorrelation": 0.6
+      },
+      "halation": {
+        "radius": 0.016,
+        "intensity": 0.25,
+        "color": [
+          1,
+          0.45,
+          0.2
+        ]
+      },
+      "pushResponse": 0.08
+    },
+    {
+      "id": "color400",
+      "name": "COLOR 400",
+      "type": "color",
+      "iso": 400,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.05,
+        1.02,
+        0.98
+      ],
+      "channelOffset": [
+        0,
+        0.008,
+        -0.01
+      ],
+      "toe": 0.25,
+      "shoulder": 0.65,
+      "blackPoint": 0.02,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.08,
+        -0.06,
+        -0.02,
+        -0.04,
+        1.06,
+        -0.02,
+        -0.01,
+        -0.08,
+        1.09
+      ],
+      "saturation": 1.05,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        -0.006,
+        0.01,
+        0.004
+      ],
+      "highlightTint": [
+        0.014,
+        0.006,
+        -0.012
+      ],
+      "grain": {
+        "amplitude": 0.055,
+        "size": 1.25,
+        "densityResponse": 0.6,
+        "channelCorrelation": 0.55
+      },
+      "halation": {
+        "radius": 0.018,
+        "intensity": 0.4,
+        "color": [
+          1,
+          0.4,
+          0.15
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "gold200",
+      "name": "GOLD 200",
+      "type": "color",
+      "iso": 200,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.1,
+        1.06,
+        1.0
+      ],
+      "channelOffset": [
+        0.03,
+        0.01,
+        -0.05
+      ],
+      "toe": 0.3,
+      "shoulder": 0.68,
+      "blackPoint": 0.01,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.1,
+        -0.06,
+        -0.04,
+        -0.03,
+        1.05,
+        -0.02,
+        -0.02,
+        -0.12,
+        1.14
+      ],
+      "saturation": 1.15,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        0.006,
+        0.004,
+        -0.006
+      ],
+      "highlightTint": [
+        0.02,
+        0.01,
+        -0.02
+      ],
+      "grain": {
+        "amplitude": 0.042,
+        "size": 1.0,
+        "densityResponse": 0.6,
+        "channelCorrelation": 0.55
+      },
+      "halation": {
+        "radius": 0.018,
+        "intensity": 0.35,
+        "color": [
+          1,
+          0.45,
+          0.15
+        ]
+      },
+      "pushResponse": 0.1
+    },
+    {
+      "id": "chrome100",
+      "name": "CHROME 100",
+      "type": "color",
+      "iso": 100,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.25,
+        1.25,
+        1.28
+      ],
+      "channelOffset": [
+        -0.012,
+        0,
+        0.02
+      ],
+      "toe": 0.45,
+      "shoulder": 0.8,
+      "blackPoint": 0,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.06,
+        -0.04,
+        -0.02,
+        -0.06,
+        1.1,
+        -0.04,
+        -0.02,
+        -0.06,
+        1.08
+      ],
+      "saturation": 1.2,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        -0.012,
+        0,
+        0.016
+      ],
+      "highlightTint": [
+        0,
+        0,
+        0
+      ],
+      "grain": {
+        "amplitude": 0.022,
+        "size": 0.7,
+        "densityResponse": 0.8,
+        "channelCorrelation": 0.5
+      },
+      "halation": {
+        "radius": 0.012,
+        "intensity": 0.12,
+        "color": [
+          1,
+          0.4,
+          0.2
+        ]
+      },
+      "pushResponse": 0.12
+    },
+    {
+      "id": "cinema800",
+      "name": "CINEMA 800",
+      "type": "color",
+      "iso": 800,
+      "baseExposureOffset": 0,
+      "contrast": [
+        1.0,
+        0.98,
+        0.96
+      ],
+      "channelOffset": [
+        -0.035,
+        0.005,
+        0.05
+      ],
+      "toe": 0.2,
+      "shoulder": 0.6,
+      "blackPoint": 0.025,
+      "whitePoint": 1,
+      "colorMatrix": [
+        1.05,
+        -0.04,
+        -0.01,
+        -0.04,
+        1.04,
+        0,
+        -0.02,
+        -0.04,
+        1.06
+      ],
+      "saturation": 1.0,
+      "monoWeights": [
+        0.3,
+        0.5,
+        0.2
+      ],
+      "shadowTint": [
+        -0.012,
+        0.008,
+        0.014
+      ],
+      "highlightTint": [
+        0.016,
+        0.004,
+        -0.012
+      ],
+      "grain": {
+        "amplitude": 0.075,
+        "size": 1.5,
+        "densityResponse": 0.5,
+        "channelCorrelation": 0.5
+      },
+      "halation": {
+        "radius": 0.035,
+        "intensity": 1.0,
+        "color": [
+          1,
+          0.22,
+          0.08
+        ]
+      },
+      "pushResponse": 0.1
+    }
+  ]
+}
