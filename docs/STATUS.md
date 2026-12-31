@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **83 von 83 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **89 von 89 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -17,7 +17,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | Bereich | Was er kann |
 |---|---|
 | **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
-| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Seitlich wischen wechselt das Objektiv. Unten: Licht, Brennweiten, gleichzeitige Aufnahme; Archiv, Auslöser, Kamerawechsel. Nach oben wischen öffnet die Technik |
+| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons und Kamerawechsel, unten in Rot Zeit, ISO, Belichtungsmesser, Modus, Brennweite mit Auflösung und Objektiv. Seitlich wischen wechselt das Objektiv und nennt kurz dessen Charakter. Unten: Licht, Brennweiten, gleichzeitige Aufnahme, Auslöser. Nach jeder Aufnahme zeigt das Archiv das neue Bild |
 | **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
 | **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
 | **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Papierkorb, Export, Darkroom, Herz. Löschen fragt nach und entfernt Original und Entwicklung endgültig. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
@@ -26,7 +26,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 
 | Funktion | Anmerkung |
 |---|---|
-| **Aufgeräumter Sucher** | Standard. Nach 3 Sekunden ohne Berührung treten Wertezeile, Brennweiten, Licht, Marken und Info-Icons zurück; Auslöser, Archiv, Kamerawechsel, Leuchtrahmen und Leiste bleiben. Jede Berührung holt alles zurück. Solange Technik, Einstellungen, Filmmenü oder eine Detailansicht offen sind oder eine Aufnahme läuft, blendet nichts aus |
+| **Aufgeräumter Sucher** | Standard. Nach 3 Sekunden ohne Berührung treten die Anzeigen im Rahmen, Kamerawechsel, Brennweiten und Licht zurück; Auslöser, Leuchtrahmen und Leiste bleiben. Jede Berührung holt alles zurück. Solange Technik, Einstellungen, Filmmenü oder eine Detailansicht offen sind oder eine Aufnahme läuft, blendet nichts aus |
 | **Info-Icons** | Ort, goldene Stunde, blaue Stunde, Richtung der Sonne. Einzeln schaltbar, ab Werk aus. Antippen öffnet eine kompakte Detailansicht. Wahlweise dauerhaft sichtbar |
 | Sonnenstand | auf dem Gerät gerechnet (Näherung nach NOAA). Goldene Stunde: Sonne zwischen −4° und +6°; blaue Stunde: −6° bis −4° |
 | Richtung der Sonne | Pfeil relativ zur Blickrichtung der Kamera, aus dem Kompass. Ohne Kompass steht die Himmelsrichtung als Text |
@@ -55,7 +55,10 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 ## Was sich gegenüber der Vorgabe geändert hat
 
 - **Keine Modi Digital, Analog, Purist.** Es gibt eine fortlaufende Zählung; jede Aufnahme ist sofort im Archiv. Unentwickelte Rollen aus früheren Builds werden beim Start sichtbar gemacht.
-- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, Objektive wechselt der Wisch im Sucher.
+- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, das ein Pfeil in der Leiste öffnet. Objektive wechselt der Wisch im Sucher.
+- **Brennweite und Objektiv sind getrennt.** Die Brennweite (28 bis 90) bestimmt den Ausschnitt, das Objektiv nur den Charakter der Abbildung. Objektive tragen deshalb keine Zahl im Namen.
+- **Favoriten im Archiv.** Ist der Favoritenfilter gesetzt, blättert auch die Einzelansicht nur durch Favoriten.
+- **Farbe.** Das Rot des Logos (#C53C3B) ersetzt das frühere Signalrot.
 - **Archiv ohne Textsuche und ohne Rollen-Kontaktbögen.** Es gibt den Favoritenfilter und einen Kontaktbogen über alle gezeigten Aufnahmen (JPEG, PDF).
 - **Keine Übertragung einer Entwicklung auf die ganze Rolle**, weil es keine Rollen mehr gibt. Rezepte übernehmen das Bild für Bild.
 
@@ -84,7 +87,7 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 10. Löschen im Archiv: Rückfrage, danach die Nachbaraufnahme.
 11. MF: Tipp auf ein nahes Objekt, dann auf den Hintergrund. Bleibt die Schärfe stehen, wenn Du die Kamera schwenkst? Folgt das Lineal?
 12. Modus Zeit, 10 s vom Stativ oder aufgelegt, nachts: Zählt die Anzeige die Einzelbilder, entsteht ein Bild, verwischt Bewegung?
-13. Blende ƒ1.4 gegen ƒ8 mit LUMINOUS 50: Unterschied an den Bildrändern sichtbar?
+13. Blende ƒ1.4 gegen ƒ8 mit LUMINOUS: Unterschied an den Bildrändern sichtbar?
 14. Aufgeräumter Sucher: Treten die Nebenanzeigen nach 3 Sekunden zurück und kommen bei Berührung wieder? Bleiben Einstellrad und Fokus-Tipp ungestört?
 15. Info-Icons einschalten: Fragt iOS nach dem Standort? Stimmen Ort und Zeiten der goldenen Stunde?
 16. Richtung der Sonne: Zeigt der Pfeil nach oben, wenn die Kamera auf die Sonne blickt? Hier ist offen, ob der Kompass bei aufrecht gehaltenem iPhone die Blickrichtung der Kamera meldet.

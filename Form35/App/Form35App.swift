@@ -148,7 +148,6 @@ struct MenuBar: View {
     private var overImage: Bool { app.tab != .darkroom && !(app.tab == .archive && app.archiveGrid) }
 
     var body: some View {
-        let ink = overImage ? Palette.ivory : theme.ink
         let dim = overImage ? Palette.ivory.opacity(0.62) : theme.dim
         let plate = overImage ? Palette.carbon.opacity(0.62) : theme.fill
         HStack(spacing: 6) {
