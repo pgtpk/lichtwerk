@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **89 von 89 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **95 von 95 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -17,7 +17,8 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | Bereich | Was er kann |
 |---|---|
 | **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
-| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons und Kamerawechsel, unten in Rot Zeit, ISO, Belichtungsmesser, Modus, Brennweite mit Auflösung und Objektiv. Seitlich wischen wechselt das Objektiv und nennt kurz dessen Charakter. Unten: Licht, Brennweiten, gleichzeitige Aufnahme, Auslöser. Nach jeder Aufnahme zeigt das Archiv das neue Bild |
+| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons, Blickanzeige und Kamerawechsel, unten in einer Reihe Zeit, ISO, Belichtungsmesser und Modus (rot auf grauer Platte). Unter dem Rahmen links Brennweite mit Auflösung, rechts das Objektiv. Seitlich wischen wechselt das Objektiv und nennt kurz dessen Charakter. Unten: Licht, Brennweiten, gleichzeitige Aufnahme, Auslöser. Nach jeder Aufnahme zeigt das Archiv das neue Bild |
+| **Blickanzeige** | Nur bei der Frontkamera. Ein Auge im Rahmen: blass ohne Gesicht, mit Pfeil nach oben bei abgewandtem Blick, rot gefüllt mit leichtem Tick bei Blick in die Kamera. Gerechnet auf dem Gerät aus Kopfhaltung und Lage der Pupillen (Vision), etwa acht Mal pro Sekunde; kein Bild wird dafür gespeichert. Eine Näherung: Die Schwellen sind nicht am Gerät geeicht, und der kleine Unterschied zwischen Blick auf den Bildschirm und Blick in die Linse ist so kaum zu erkennen |
 | **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
 | **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
 | **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Papierkorb, Export, Darkroom, Herz. Löschen fragt nach und entfernt Original und Entwicklung endgültig. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
@@ -55,7 +56,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 ## Was sich gegenüber der Vorgabe geändert hat
 
 - **Keine Modi Digital, Analog, Purist.** Es gibt eine fortlaufende Zählung; jede Aufnahme ist sofort im Archiv. Unentwickelte Rollen aus früheren Builds werden beim Start sichtbar gemacht.
-- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, das ein Pfeil in der Leiste öffnet. Objektive wechselt der Wisch im Sucher.
+- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, das ein Pfeil in der Leiste öffnet und derselbe Pfeil wieder schließt. Das Menü hat keinen Titel, keine Abschnittsnamen und keine ISO-Spalte: Der Filmname nennt die Empfindlichkeit, der Tonwertkeil zeigt Schwarz-Weiß oder Farbe. Objektive wechselt der Wisch im Sucher.
 - **Brennweite und Objektiv sind getrennt.** Die Brennweite (28 bis 90) bestimmt den Ausschnitt, das Objektiv nur den Charakter der Abbildung. Objektive tragen deshalb keine Zahl im Namen.
 - **Favoriten im Archiv.** Ist der Favoritenfilter gesetzt, blättert auch die Einzelansicht nur durch Favoriten.
 - **Farbe.** Das Rot des Logos (#C53C3B) ersetzt das frühere Signalrot.
@@ -92,7 +93,8 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 15. Info-Icons einschalten: Fragt iOS nach dem Standort? Stimmen Ort und Zeiten der goldenen Stunde?
 16. Richtung der Sonne: Zeigt der Pfeil nach oben, wenn die Kamera auf die Sonne blickt? Hier ist offen, ob der Kompass bei aufrecht gehaltenem iPhone die Blickrichtung der Kamera meldet.
 17. Ortsstempel einschalten, exportieren: Steht der Ort unten links im Bild, und nur dort?
-18. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
+18. Selbstaufnahme: Wird das Auge rot, wenn Du in die Linse blickst, und zeigt es den Pfeil, wenn Du auf den Bildschirm oder zur Seite schaust?
+19. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
