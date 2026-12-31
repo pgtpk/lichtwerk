@@ -1,30 +1,38 @@
-@preconcurrency import AVFoundation
+import AVKit
+import MetalKit
 import SwiftUI
 
-/// Der Messsucher: Livebild, Abdunklung außerhalb des Rahmens, Leuchtrahmen, Messfeld.
-/// Die Geometrie kommt vollständig aus `ViewfinderGeometry`; diese Ansicht rechnet nur noch in Punkte um.
+/// Was der Sucher zeigt. Ändert sich ein Wert, rechnet das nächste Bild damit.
+struct PreviewState: Equatable {
+    var film: FilmProfile
+    var lens: LensProfile
+    var filter: ColorFilter
+    var geometry: ViewfinderGeometry
+    var dim: Double
+    var peaking: Bool
+    var zebra: Bool
+}
+
+/// Der Messsucher: Livebild mit Filmsimulation, darüber Leuchtrahmen, Raster und Messfeld.
+/// Die Geometrie kommt vollständig aus `ViewfinderGeometry`; Shader und Rahmen benutzen dieselben Werte.
 struct ViewfinderView: View {
-    let session: AVCaptureSession?
-    let geometry: ViewfinderGeometry
+    let renderer: FilmRenderer?
+    let isLive: Bool
+    let state: PreviewState
     var showOverlays: Bool
     var showGrid: Bool
-    var dim: Double
+    var onCapture: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             let aspect = size.width / max(size.height, 1)
-            let sensor = geometry.sensorInView(viewAspect: aspect).scaled(to: size)
-            let frame = geometry.frameInView(viewAspect: aspect).scaled(to: size)
+            let frame = state.geometry.frameInView(viewAspect: aspect).scaled(to: size)
             ZStack {
                 Color.black
-                if let session {
-                    PreviewView(session: session)
-                        .frame(width: sensor.width, height: sensor.height)
-                        .position(x: sensor.midX, y: sensor.midY)
+                if let renderer, isLive {
+                    MetalPreview(renderer: renderer, state: state, onCapture: onCapture)
                 }
-                OutsideFrame(frame: frame)
-                    .fill(Color.black.opacity(dim), style: FillStyle(eoFill: true))
                 Group {
                     FrameLines(frame: frame)
                         .stroke(Palette.ivory, lineWidth: 1.5)
@@ -38,6 +46,7 @@ struct ViewfinderView: View {
                         .position(x: size.width / 2, y: size.height / 2)
                 }
                 .opacity(showOverlays ? 1 : 0)
+                .allowsHitTesting(false)
             }
         }
         .clipped()
@@ -47,39 +56,66 @@ struct ViewfinderView: View {
     }
 }
 
-/// Vorschau-Ebene der Kamera.
-struct PreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
+/// Metal-Ansicht des Suchers. Nimmt auch den Druck auf Camera Control und die Lautstärketasten als Auslöser entgegen.
+struct MetalPreview: UIViewRepresentable {
+    let renderer: FilmRenderer
+    var state: PreviewState
+    var onCapture: () -> Void
 
-    func makeUIView(context: Context) -> PreviewUIView {
-        let view = PreviewUIView()
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
+    func makeCoordinator() -> Coordinator {
+        Coordinator(renderer: renderer, state: state)
+    }
+
+    func makeUIView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: renderer.device)
+        view.colorPixelFormat = .bgra8Unorm
+        view.framebufferOnly = true
+        view.preferredFramesPerSecond = 30
+        view.isOpaque = true
+        view.delegate = context.coordinator
+        let coordinator = context.coordinator
+        coordinator.onCapture = onCapture
+        view.addInteraction(AVCaptureEventInteraction { [weak coordinator] event in
+            if event.phase == .ended {
+                Task { @MainActor in coordinator?.onCapture?() }
+            }
+        })
         return view
     }
 
-    func updateUIView(_ view: PreviewUIView, context: Context) {
-        view.applyRotation()
-    }
-}
-
-final class PreviewUIView: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-
-    var previewLayer: AVCaptureVideoPreviewLayer {
-        // layerClass garantiert den Typ.
-        layer as! AVCaptureVideoPreviewLayer
+    func updateUIView(_ view: MTKView, context: Context) {
+        context.coordinator.state = state
+        context.coordinator.onCapture = onCapture
     }
 
-    func applyRotation() {
-        if let connection = previewLayer.connection, connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency MTKViewDelegate {
+        let renderer: FilmRenderer
+        var state: PreviewState
+        var onCapture: (() -> Void)?
+
+        init(renderer: FilmRenderer, state: PreviewState) {
+            self.renderer = renderer
+            self.state = state
         }
-    }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        applyRotation()
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+        func draw(in view: MTKView) {
+            guard let drawable = view.currentDrawable, let descriptor = view.currentRenderPassDescriptor else { return }
+            let state = state
+            renderer.renderPreview(drawable: drawable, descriptor: descriptor) { source, output in
+                let renderView = RenderView.preview(
+                    geometry: state.geometry, sourceSize: source, outputSize: output,
+                    dim: state.dim, peaking: state.peaking, zebra: state.zebra
+                )
+                // Fester Seed: Das Korn im Sucher steht still und flackert nicht.
+                return FilmMath.uniforms(
+                    film: state.film, lens: state.lens,
+                    settings: DevelopmentSettings(filter: state.filter), seed: 7, view: renderView
+                )
+            }
+        }
     }
 }
 
@@ -137,23 +173,6 @@ struct GridLines: Shape {
             path.move(to: CGPoint(x: frame.minX, y: frame.minY + frame.height * t))
             path.addLine(to: CGPoint(x: frame.maxX, y: frame.minY + frame.height * t))
         }
-        return path
-    }
-}
-
-/// Fläche außerhalb des Rahmens, zum Abdunkeln mit Even-Odd-Füllung.
-struct OutsideFrame: Shape {
-    var frame: CGRect
-
-    var animatableData: CGRect.AnimatableData {
-        get { frame.animatableData }
-        set { frame.animatableData = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addRect(rect)
-        path.addRect(frame)
         return path
     }
 }

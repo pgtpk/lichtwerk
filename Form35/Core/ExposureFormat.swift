@@ -8,6 +8,9 @@ enum ExposureFormat {
         1.0 / 250, 1.0 / 500, 1.0 / 1000, 1.0 / 2000, 1.0 / 4000, 1.0 / 8000
     ]
 
+    /// Übliche ISO-Stufen. Welche davon der Sensor kann, bestimmt das Gerät.
+    static let isoSeries: [Float] = [25, 32, 50, 64, 100, 125, 200, 400, 800, 1600, 3200, 6400, 12800]
+
     /// „1/125“, „1/90“, „2 s“. Werte nahe der klassischen Reihe werden auf sie gerundet, andere auf zwei Stellen.
     static func shutter(_ seconds: Double) -> String {
         guard seconds > 0, seconds.isFinite else { return "–" }

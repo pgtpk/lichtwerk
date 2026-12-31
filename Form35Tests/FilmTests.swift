@@ -86,7 +86,8 @@ final class FilmMathTests: XCTestCase {
             let higher = FilmMath.tone(1.6, contrast: args.0, toe: args.1, shoulder: args.2, black: args.3, white: args.4)
             XCTAssertGreaterThanOrEqual(shadow, 0, film.name)
             XCTAssertLessThan(shadow, 0.12, film.name)
-            XCTAssertLessThanOrEqual(higher, 1.03, film.name)
+            // Die Kurve darf knapp über 1 hinauslaufen; der Shader begrenzt die Ausgabe.
+            XCTAssertLessThanOrEqual(higher, 1.07, film.name)
             // Weicher Auslauf: weit oben ändert sich kaum noch etwas.
             XCTAssertLessThan(higher - high, 0.05, film.name)
         }

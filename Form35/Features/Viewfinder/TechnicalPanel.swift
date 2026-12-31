@@ -1,43 +1,75 @@
 import SwiftUI
 
-/// Technische Einstellungen. Zeit, ISO und Messung sind Messwerte der Kamera;
-/// einstellbar sind in dieser Entwicklungsstufe die Belichtungskorrektur und die Sucheranzeige.
+/// Technische Einstellungen: Belichtungsmodus, Zeit, ISO und Korrektur am Einstellrad, Fokus, Sucherhilfen.
+/// Alle Werte sind auf die Grenzen begrenzt, die das Gerät meldet.
 struct TechnicalPanel: View {
-    let model: CameraModel
     @Binding var showGrid: Bool
+    @Binding var peaking: Bool
+    @Binding var zebra: Bool
     @Binding var dim: Double
     @Binding var bodyKind: Theme.Kind
     let close: () -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
-    @State private var biasIndex: Int? = ExposureBias.zeroIndex
+    @State private var dialSelection: Int?
+
+    private var model: CameraModel { app.camera }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Button(action: close) { Grabber() }
                 .accessibilityLabel("Technische Einstellungen schließen")
 
             HStack(spacing: Spacing.xs) {
-                Readout(title: "Zeit", value: ExposureFormat.shutter(model.reading.duration))
-                Readout(title: "Sensor-ISO", value: ExposureFormat.iso(model.reading.iso))
-                Readout(title: "Korrektur", value: ExposureFormat.stops(model.exposureBias), highlighted: true)
+                readout("Zeit", ExposureFormat.shutter(model.reading.duration), .shutter)
+                readout("Sensor-ISO", ExposureFormat.iso(model.reading.iso), .iso)
+                readout("Korrektur", ExposureFormat.stops(model.exposureBias), .bias)
             }
 
-            Dial(labels: ExposureBias.values.map(ExposureFormat.stops), selection: $biasIndex)
+            Dial(labels: model.dialLabels, selection: $dialSelection)
+                .id(dialIdentity)
+                .opacity(model.isDialEnabled ? 1 : 0.3)
+                .allowsHitTesting(model.isDialEnabled)
+                .overlay(alignment: .topTrailing) {
+                    if !model.isDialEnabled {
+                        Text("automatisch")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.dim)
+                            .padding(.top, 6)
+                            .padding(.trailing, 12)
+                    }
+                }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Belichtungskorrektur")
-                .accessibilityValue(ExposureFormat.stops(model.exposureBias))
+                .accessibilityLabel("Einstellrad")
+                .accessibilityValue(model.dialLabels.indices.contains(model.dialIndex) ? model.dialLabels[model.dialIndex] : "")
                 .accessibilityAdjustableAction { direction in
-                    let current = biasIndex ?? ExposureBias.zeroIndex
-                    let next = direction == .increment ? current + 1 : current - 1
-                    biasIndex = min(max(next, 0), ExposureBias.values.count - 1)
+                    model.setDialIndex(model.dialIndex + (direction == .increment ? 1 : -1))
+                    dialSelection = model.dialIndex
                 }
 
-            HStack(spacing: Spacing.m) {
+            Segmented(
+                options: ExposureMode.allCases, title: { $0.title },
+                selection: Binding(get: { model.mode }, set: { model.setMode($0) })
+            )
+
+            HStack(spacing: Spacing.xs) {
                 ChipToggle(title: "Raster", isOn: $showGrid)
-                Text("Abdunklung")
-                    .font(Typography.label)
-                    .foregroundStyle(theme.dim)
+                ChipToggle(title: "Peaking", isOn: $peaking)
+                ChipToggle(title: "Zebra", isOn: $zebra)
+                ChipToggle(title: "MF", isOn: Binding(get: { model.manualFocus }, set: { model.setManualFocus($0) }))
+                Spacer(minLength: 0)
+            }
+
+            if model.manualFocus {
+                labelled("Fokus") {
+                    Slider(value: Binding(get: { Double(model.lensPosition) }, set: { model.setLensPosition(Float($0)) }), in: 0...1)
+                        .tint(theme.ink)
+                        .accessibilityLabel("Fokusposition, nah bis fern")
+                }
+            }
+
+            labelled("Abdunklung") {
                 Slider(value: $dim, in: 0...0.85)
                     .tint(theme.ink)
                     .accessibilityLabel("Abdunklung außerhalb des Rahmens")
@@ -48,33 +80,55 @@ struct TechnicalPanel: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
-        .onChange(of: biasIndex) { _, index in
-            if let index { model.setExposureBias(index: index) }
+        .onAppear { dialSelection = model.dialIndex }
+        .onChange(of: dialIdentity) { _, _ in dialSelection = model.dialIndex }
+        .onChange(of: dialSelection) { _, index in
+            if let index, index != model.dialIndex { model.setDialIndex(index) }
+        }
+        .onChange(of: model.exposureBias) { _, _ in
+            // Camera Control kann die Korrektur von außen ändern.
+            if model.dialParameter == .bias { dialSelection = model.dialIndex }
         }
     }
-}
 
-private struct Readout: View {
-    let title: String
-    let value: String
-    var highlighted = false
-    @Environment(\.theme) private var theme
+    /// Wechselt der Parameter oder die Zahl der Stufen, wird das Rad neu aufgebaut.
+    private var dialIdentity: String {
+        "\(model.dialParameter)-\(model.dialLabels.count)"
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func readout(_ title: String, _ value: String, _ parameter: DialParameter) -> some View {
+        let selected = model.dialParameter == parameter
+        return Button {
+            withAnimation(Motion.quick) { model.dialParameter = parameter }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(Typography.label)
+                    .foregroundStyle(theme.dim)
+                Text(value)
+                    .font(Typography.readout)
+                    .foregroundStyle(theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(Spacing.s)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .background(selected ? theme.fill : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? theme.line : .clear))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) \(value)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func labelled(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: Spacing.m) {
             Text(title)
                 .font(Typography.label)
                 .foregroundStyle(theme.dim)
-            Text(value)
-                .font(Typography.readout)
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .frame(width: 84, alignment: .leading)
+            content()
         }
-        .padding(Spacing.s)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(highlighted ? theme.fill : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }

@@ -2,16 +2,40 @@
 import ImageIO
 
 /// Besitzt die AVCaptureSession. Jeder veränderliche Zustand wird ausschließlich auf `queue` angefasst;
-/// deshalb ist die Klasse `@unchecked Sendable`. Die Oberfläche spricht sie nur über die async-Methoden an.
+/// deshalb ist die Klasse `@unchecked Sendable`. Die Oberfläche spricht sie nur über ihre Methoden an.
 final class CameraSession: NSObject, @unchecked Sendable {
-    /// Für die Vorschau-Ebene. Konfiguriert wird nur auf `queue`.
     let session = AVCaptureSession()
 
     private let queue = DispatchQueue(label: "form35.camera.session", qos: .userInitiated)
+    private let videoQueue = DispatchQueue(label: "form35.camera.video", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let renderer: FilmRenderer?
+    private var frameTap: FrameTap?
     private var device: AVCaptureDevice?
     private var capabilities: CameraCapabilities?
     private var inFlight: [Int64: PhotoCaptureProcessor] = [:]
+
+    private let handlerLock = NSLock()
+    private var controlHandler: (@Sendable (CameraControlEvent) -> Void)?
+
+    init(renderer: FilmRenderer?) {
+        self.renderer = renderer
+    }
+
+    /// Empfänger für Eingaben über Camera Control. Wird auf der Session-Queue aufgerufen.
+    func setControlHandler(_ handler: @escaping @Sendable (CameraControlEvent) -> Void) {
+        handlerLock.lock()
+        controlHandler = handler
+        handlerLock.unlock()
+    }
+
+    private func emit(_ event: CameraControlEvent) {
+        handlerLock.lock()
+        let handler = controlHandler
+        handlerLock.unlock()
+        handler?(event)
+    }
 
     /// Richtet die Session beim ersten Aufruf ein und startet sie.
     func start() async throws -> CameraCapabilities {
@@ -31,6 +55,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
     func stop() {
         queue.async {
             if self.session.isRunning { self.session.stopRunning() }
+            self.renderer?.clearPreview()
         }
     }
 
@@ -44,26 +69,74 @@ final class CameraSession: NSObject, @unchecked Sendable {
                 continuation.resume(returning: ExposureReading(
                     iso: device.iso,
                     duration: device.exposureDuration.seconds,
-                    offset: device.exposureTargetOffset
+                    offset: device.exposureTargetOffset,
+                    lensPosition: device.lensPosition
                 ))
             }
         }
     }
 
-    /// Belichtungskorrektur in Blendenstufen, auf den Bereich des Geräts begrenzt.
-    func setExposureBias(_ stops: Float) {
+    // MARK: - Belichtung und Fokus
+
+    private func configureDevice(_ body: @escaping @Sendable (AVCaptureDevice) -> Void) {
         queue.async {
             guard let device = self.device else { return }
-            let clamped = min(max(stops, device.minExposureTargetBias), device.maxExposureTargetBias)
             do {
                 try device.lockForConfiguration()
-                device.setExposureTargetBias(clamped, completionHandler: nil)
+                body(device)
                 device.unlockForConfiguration()
             } catch {
                 // Die Kamera gehört gerade einer anderen App; der Wert wird beim nächsten Setzen übernommen.
             }
         }
     }
+
+    /// Belichtungskorrektur in Blendenstufen, auf den Bereich des Geräts begrenzt.
+    func setExposureBias(_ stops: Float) {
+        configureDevice { device in
+            let clamped = min(max(stops, device.minExposureTargetBias), device.maxExposureTargetBias)
+            device.setExposureTargetBias(clamped, completionHandler: nil)
+        }
+    }
+
+    /// Automatik oder feste Werte. Alle Werte werden auf die Grenzen des aktiven Formats begrenzt.
+    func setExposure(_ command: ExposureCommand) {
+        configureDevice { device in
+            switch command {
+            case .automatic:
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+            case .custom(let duration, let iso):
+                guard device.isExposureModeSupported(.custom) else { return }
+                let format = device.activeFormat
+                let time: CMTime
+                if let duration {
+                    let low = format.minExposureDuration.seconds
+                    let high = format.maxExposureDuration.seconds
+                    time = CMTime(seconds: min(max(duration, low), high), preferredTimescale: 1_000_000)
+                } else {
+                    time = AVCaptureDevice.currentExposureDuration
+                }
+                let sensitivity = iso.map { min(max($0, format.minISO), format.maxISO) } ?? AVCaptureDevice.currentISO
+                device.setExposureModeCustom(duration: time, iso: sensitivity, completionHandler: nil)
+            }
+        }
+    }
+
+    /// Feste Fokusposition (0 nah … 1 fern) oder `nil` für kontinuierlichen Autofokus.
+    func setFocus(lensPosition: Float?) {
+        configureDevice { device in
+            if let lensPosition {
+                guard device.isLockingFocusWithCustomLensPositionSupported else { return }
+                device.setFocusModeLocked(lensPosition: min(max(lensPosition, 0), 1), completionHandler: nil)
+            } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+        }
+    }
+
+    // MARK: - Aufnahme
 
     /// Nimmt ein Foto in der größten Auflösung des aktiven Formats auf.
     func capturePhoto() async throws -> CapturedPhoto {
@@ -109,15 +182,29 @@ final class CameraSession: NSObject, @unchecked Sendable {
         session.addInput(input)
         session.addOutput(photoOutput)
 
+        // Livebild für den Metal-Sucher. Späte Bilder werden verworfen, damit sich nichts staut.
+        if let renderer, session.canAddOutput(videoOutput) {
+            let tap = FrameTap(renderer: renderer)
+            frameTap = tap
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.setSampleBufferDelegate(tap, queue: videoQueue)
+            session.addOutput(videoOutput)
+        }
+        for output in [photoOutput, videoOutput] as [AVCaptureOutput] {
+            if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+        }
+
         let format = device.activeFormat
         let largest = format.supportedMaxPhotoDimensions.max { lhs, rhs in
             Int(lhs.width) * Int(lhs.height) < Int(rhs.width) * Int(rhs.height)
         }
         if let largest { photoOutput.maxPhotoDimensions = largest }
         photoOutput.maxPhotoQualityPrioritization = .quality
-        if let connection = photoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
+
+        let controlsAdded = addCameraControls()
 
         let dimensions = photoOutput.maxPhotoDimensions
         let minDuration = format.minExposureDuration.seconds
@@ -132,11 +219,60 @@ final class CameraSession: NSObject, @unchecked Sendable {
             isoRange: format.minISO...max(format.minISO, format.maxISO),
             exposureDurationRange: minDuration...max(minDuration, maxDuration),
             biasRange: device.minExposureTargetBias...max(device.minExposureTargetBias, device.maxExposureTargetBias),
-            supportsHEVC: photoOutput.availablePhotoCodecTypes.contains(.hevc)
+            supportsHEVC: photoOutput.availablePhotoCodecTypes.contains(.hevc),
+            supportsCustomExposure: device.isExposureModeSupported(.custom),
+            supportsManualFocus: device.isLockingFocusWithCustomLensPositionSupported,
+            supportsCameraControl: controlsAdded
         )
         self.device = device
         self.capabilities = result
         return result
+    }
+
+    /// Brennweite und Belichtungskorrektur über Camera Control, sofern das Gerät es anbietet.
+    private func addCameraControls() -> Bool {
+        guard session.supportsControls else { return false }
+        let focal = AVCaptureIndexPicker(
+            "Brennweite",
+            symbolName: "camera.aperture",
+            localizedIndexTitles: FocalLength.allCases.map { "\($0.rawValue) mm" }
+        )
+        focal.selectedIndex = FocalLength.allCases.firstIndex(of: .f50) ?? 0
+        focal.setActionQueue(queue) { [weak self] index in
+            self?.emit(.focalIndex(index))
+        }
+        let bias = AVCaptureSlider("Korrektur", symbolName: "plusminus.circle", in: -3...3, step: 1.0 / 3.0)
+        bias.setActionQueue(queue) { [weak self] value in
+            self?.emit(.bias(value))
+        }
+        var added = false
+        for control in [focal, bias] as [AVCaptureControl] where session.canAddControl(control) {
+            session.addControl(control)
+            added = true
+        }
+        if added { session.setControlsDelegate(self, queue: queue) }
+        return added
+    }
+}
+
+extension CameraSession: AVCaptureSessionControlsDelegate {
+    func sessionControlsDidBecomeActive(_ session: AVCaptureSession) {}
+    func sessionControlsWillEnterFullscreenAppearance(_ session: AVCaptureSession) {}
+    func sessionControlsWillExitFullscreenAppearance(_ session: AVCaptureSession) {}
+    func sessionControlsDidBecomeInactive(_ session: AVCaptureSession) {}
+}
+
+/// Reicht Kamerabilder an den Renderer weiter. Läuft auf der Videoqueue.
+private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private let renderer: FilmRenderer
+
+    init(renderer: FilmRenderer) {
+        self.renderer = renderer
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        renderer.enqueue(pixelBuffer)
     }
 }
 
