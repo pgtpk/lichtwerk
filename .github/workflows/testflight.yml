@@ -18,7 +18,8 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       # Beide Namen für das Secret gelten: TEAM_ID oder APPLE_TEAM_ID.
       APPLE_TEAM_ID: ${{ secrets.TEAM_ID || secrets.APPLE_TEAM_ID }}
-      BUNDLE_ID: ${{ vars.BUNDLE_ID || 'app.form35.camera' }}
+      # Ohne Rückfallwert: mit einer falschen Bundle-ID würde Xcode eine neue im Entwickler-Account registrieren.
+      BUNDLE_ID: ${{ vars.BUNDLE_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +38,11 @@ jobs:
             echo "Siehe docs/TESTFLIGHT.md."
             exit 1
           fi
+          if [ -z "$BUNDLE_ID" ]; then
+            echo "Die Variable BUNDLE_ID fehlt (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+          echo "Bundle-ID: $BUNDLE_ID"
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
           sed "s/__TEAM_ID__/$APPLE_TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
