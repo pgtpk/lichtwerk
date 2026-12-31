@@ -16,7 +16,8 @@ jobs:
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # Beide Namen für das Secret gelten: TEAM_ID oder APPLE_TEAM_ID.
+      APPLE_TEAM_ID: ${{ secrets.TEAM_ID || secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ vars.BUNDLE_ID || 'app.form35.camera' }}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +30,11 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           if [ -z "$ASC_KEY_P8" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "Es fehlen Secrets. Siehe docs/TESTFLIGHT.md."
+            [ -z "$ASC_KEY_P8" ] && echo "Secret ASC_KEY_P8 fehlt."
+            [ -z "$ASC_KEY_ID" ] && echo "Secret ASC_KEY_ID fehlt."
+            [ -z "$ASC_ISSUER_ID" ] && echo "Secret ASC_ISSUER_ID fehlt."
+            [ -z "$APPLE_TEAM_ID" ] && echo "Secret TEAM_ID fehlt."
+            echo "Siehe docs/TESTFLIGHT.md."
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/keys"
