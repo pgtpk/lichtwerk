@@ -106,12 +106,21 @@ final class GazeTests: XCTestCase {
 }
 
 final class VisionVocabularyTests: XCTestCase {
-    /// Schreibt die Begriffe der Bilderkennung ins Protokoll, damit die Übersetzung auf echten Namen beruht.
-    func testPrintKnownIdentifiers() {
-        let identifiers = Tagger.knownIdentifiers().sorted().filter { $0 < "gymnastics" }
-        print("F35-VOCAB-COUNT \(identifiers.count)")
-        for chunk in stride(from: 0, to: identifiers.count, by: 40) {
-            print("F35-VOCAB " + identifiers[chunk..<min(chunk + 40, identifiers.count)].joined(separator: ","))
+    /// Jeder übersetzte oder ausgeschlossene Begriff muss einer sein, den die Bilderkennung wirklich liefert.
+    func testTranslatedTermsExistInTheClassifier() throws {
+        let known = Set(Tagger.knownIdentifiers())
+        try XCTSkipIf(known.isEmpty, "Die Bilderkennung meldet hier keine Begriffe.")
+        XCTAssertEqual(Set(ShotTags.names.keys).subtracting(known), [])
+        XCTAssertEqual(ShotTags.ignored.subtracting(known), [])
+        XCTAssertGreaterThan(known.count, 1000)
+    }
+
+    func testTranslationsAreShortAndUsable() {
+        for (identifier, name) in ShotTags.names {
+            XCTAssertFalse(name.isEmpty, identifier)
+            XCTAssertLessThanOrEqual(name.count, ShotTags.maximumLength, identifier)
         }
+        XCTAssertEqual(ShotTags.label(for: "sunset_sunrise"), "Sonnenuntergang")
+        XCTAssertEqual(ShotTags.label(for: "poodle"), "Hund")
     }
 }

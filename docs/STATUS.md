@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **95 von 95 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **__COUNT__**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -38,6 +38,34 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 **Berechtigungen:** `NSLocationWhenInUseUsageDescription` (Standort, nur während der Nutzung). iOS fragt erst, wenn das erste Info-Icon eingeschaltet wird. Eine besondere Capability im Entwickler-Account braucht das nicht.
 
 **Nicht gebaut:** Wetter und Temperatur (WeatherKit) und das Sperrbildschirm-Widget. Beide brauchen Einrichtung im Entwickler-Account und zusätzliche Targets.
+
+## Schärfentiefe (Bokeh)
+
+| Funktion | Anmerkung |
+|---|---|
+| **Tiefenkarte aufnehmen** | Blenden-Symbol oben rechts im Leuchtrahmen. Eingeschaltet nimmt die Kamera mit jedem Foto eine Tiefenkarte auf: hinten aus Haupt- und Ultraweitwinkelkamera, vorn über die TrueDepth-Kamera. Die Karte liegt in der Originaldatei. Ab Werk aus |
+| **Schärfentiefe in der Entwicklung** | Für Aufnahmen mit Tiefenkarte rechnet die Entwicklung je Bildpunkt einen Unschärfekreis aus dem Abstand zur Schärfeebene. ƒ1.4 gibt die stärkste Unschärfe, ƒ16 praktisch keine. Erst das Objektiv, dann der Film |
+| **Darkroom: Bokeh** | Eigenes Werkzeug, nur bei Aufnahmen mit Tiefenkarte. Die Blende steht zur Wahl, ein Tipp ins Bild legt die Schärfeebene fest; eine rote Marke zeigt sie. Nichtdestruktiv wie alle Regler |
+| Objektivcharakter | Kontrastreiche Objektive zeichnen Unschärfescheiben mit hellerem Rand, überstrahlende lassen Lichter im Hintergrund stärker leuchten |
+
+**Grenzen, bekannt:**
+- Im Sucher ist die Schärfentiefe nicht zu sehen. Sie erscheint im Archiv, das nach jeder Aufnahme öffnet.
+- Mit Tiefenkarte arbeitet die Kamera in der Fotogröße, die iOS dafür vorsieht (voraussichtlich 12 MP statt 48 MP). Gleichzeitige Aufnahme mit beiden Kameras und Tiefenkarte schließen sich aus.
+- Die Karte ist viel gröber als das Foto und reicht nur einige Meter weit. An Haaren und feinen Kanten kann die Unschärfe ausfransen.
+- Unscharfes im Vordergrund legt sich nicht über Scharfes dahinter; die Rechnung ist für ein scharfes Motiv vor unscharfem Hintergrund gemacht.
+- Aufnahmen ohne Tiefenkarte, also alle älteren, bekommen keine Schärfentiefe.
+- **Ungeprüft am Gerät:** die ganze Aufnahme der Tiefenkarte, ihre Ausrichtung zum Bild und die Brennweite im Tiefenmodus. Geprüft ist die Rechnung selbst, mit einer künstlichen Tiefenkarte im Simulator.
+
+## Tags
+
+| Funktion | Anmerkung |
+|---|---|
+| **Erkannte Motive** | Die Bilderkennung von iOS (Vision) ordnet jede Aufnahme im Hintergrund bis zu fünf Begriffen zu, nur bei hoher Sicherheit. Alles geschieht auf dem Gerät. Rund 430 häufige Begriffe tragen deutsche Namen; seltene bleiben englisch stehen |
+| **Abgeleitete Tags** | Aus den Daten der Aufnahme, immer richtig: Schwarz-Weiß oder Farbe, Film, Objektiv, Brennweite, Selfie, Langzeit, Tiefe, Ort, goldene oder blaue Stunde |
+| **Eigene Tags** | In den Aufnahmedaten (im Archiv nach oben wischen): Plus fügt hinzu, ein Tipp auf einen erkannten oder eigenen Tag entfernt ihn |
+| **Filter** | Die Kachelansicht zeigt die häufigsten Tags als Reihe. Ein Tipp filtert; das Blättern in der Einzelansicht folgt dem Filter, wie bei den Favoriten |
+
+**Ungeprüft am Gerät:** die Qualität der Erkennung an echten Fotos. Geprüft ist, dass alle übersetzten Begriffe zum Wortschatz der Bilderkennung gehören.
 
 ## Kamera
 
@@ -94,7 +122,11 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 16. Richtung der Sonne: Zeigt der Pfeil nach oben, wenn die Kamera auf die Sonne blickt? Hier ist offen, ob der Kompass bei aufrecht gehaltenem iPhone die Blickrichtung der Kamera meldet.
 17. Ortsstempel einschalten, exportieren: Steht der Ort unten links im Bild, und nur dort?
 18. Selbstaufnahme: Wird das Auge rot, wenn Du in die Linse blickst, und zeigt es den Pfeil, wenn Du auf den Bildschirm oder zur Seite schaust?
-19. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
+19. Blenden-Symbol im Rahmen einschalten: Läuft der Sucher weiter, stimmt der Bildausschnitt mit dem ohne Tiefe überein?
+20. Mit Tiefenkarte ein Motiv in etwa einem Meter Abstand aufnehmen: Ist der Hintergrund im Archiv unscharf, und liegt die Unschärfe an der richtigen Stelle (nicht gedreht oder gespiegelt)?
+21. Darkroom → Bokeh: Ändert die Blende die Unschärfe, und wandert die Schärfe beim Tipp ins Bild?
+22. Archiv: Erscheinen nach kurzer Zeit Tags an neuen und alten Aufnahmen? Passen sie zum Motiv?
+23. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
