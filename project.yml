@@ -26,6 +26,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: form35
         INFOPLIST_KEY_NSCameraUsageDescription: "form35 zeigt das Livebild im Sucher und nimmt Fotos auf."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "form35 zeigt damit Ort, Sonnenstand sowie goldene und blaue Stunde im Sucher."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "form35 sichert damit Deine Favoriten in die Fotos-App."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "form35 sichert exportierte Bilder in deiner Fotomediathek."
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

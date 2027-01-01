@@ -539,7 +539,7 @@ final class CameraModel {
             if isShutterDeferred {
                 photos = [try await captureDeferred()]
             } else {
-                photos = try await session.capturePhotos()
+                photos = try await session.capturePhotos(fast: series)
             }
             let pairID: UUID? = photos.count > 1 ? UUID() : nil
             for (index, photo) in photos.enumerated() {

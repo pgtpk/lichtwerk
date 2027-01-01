@@ -137,14 +137,14 @@ struct RootView: View {
     }
 }
 
-/// Die Leiste: drei Bereiche mit gleitender roter Markierung, rechts ein Pfeil für das Filmmenü.
-/// Sie trägt ihren eigenen Hintergrund und bleibt deshalb über jedem Bild lesbar.
+/// Die Leiste: Der gewählte Bereich steht ausgeschrieben auf rotem Grund, die anderen sind kleine Formen.
+/// Tippen oder seitlich über die Leiste wischen wechselt; dabei wächst die eine Form zum Wort und die andere
+/// zieht sich zurück. Der Pfeil für das Filmmenü gehört nur zur Kamera.
 struct MenuBar: View {
     static let height: CGFloat = 44
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
-    @Namespace private var marker
 
     /// Über Bildern gilt helle Schrift auf dunklem Grund, sonst die Farben des Gehäuses.
     private var overImage: Bool { app.tab != .darkroom && !(app.tab == .archive && app.archiveGrid) }
@@ -153,7 +153,7 @@ struct MenuBar: View {
         let dim = overImage ? Palette.ivory.opacity(0.62) : theme.dim
         let plate = overImage ? Palette.carbon.opacity(0.62) : theme.fill
         HStack(spacing: 6) {
-            HStack(spacing: 0) {
+            HStack(spacing: 2) {
                 ForEach(AppModel.Tab.allCases) { tab in
                     let selected = tab == app.tab
                     Button {
@@ -161,46 +161,63 @@ struct MenuBar: View {
                     } label: {
                         Text(tab.title)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(selected ? Palette.ivory : dim)
+                            .foregroundStyle(Palette.ivory)
                             .lineLimit(1)
-                            .padding(.horizontal, 11)
-                            .frame(height: 30)
-                            .background {
-                                if selected {
-                                    Capsule()
-                                        .fill(Palette.signalRed)
-                                        .matchedGeometryEffect(id: "marker", in: marker)
-                                }
-                            }
+                            .fixedSize()
+                            .opacity(selected ? 1 : 0)
+                            .padding(.horizontal, selected ? 12 : 0)
+                            .frame(width: selected ? nil : 14, height: selected ? 30 : 6)
+                            .background(selected ? Palette.signalRed : dim)
+                            .clipShape(Capsule())
+                            .frame(minWidth: 30)
                             .frame(height: 36)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 3)
             .background(plate)
             .clipShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14).onEnded { value in
+                    let dx = value.translation.width
+                    guard abs(dx) > 28, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                    step(dx > 0 ? 1 : -1)
+                }
+            )
 
             Spacer(minLength: 0)
 
-            Button {
-                withAnimation(Motion.settle) { app.filmDrawerOpen = true }
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.signalRed)
-                    .frame(width: 36, height: 36)
-                    .background(plate)
-                    .clipShape(Circle())
+            if app.tab == .camera {
+                Button {
+                    withAnimation(Motion.settle) { app.filmDrawerOpen = true }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.signalRed)
+                        .frame(width: 36, height: 36)
+                        .background(plate)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                .accessibilityLabel("Film: \(app.library.film.name)")
+                .accessibilityHint("Öffnet das Filmmenü")
             }
-            .buttonStyle(PressScale())
-            .accessibilityLabel("Film: \(app.library.film.name)")
-            .accessibilityHint("Öffnet das Filmmenü")
         }
         .padding(.horizontal, 12)
         .frame(height: MenuBar.height)
+    }
+
+    /// Ein Wisch nach rechts geht zum nächsten Bereich, einer nach links zum vorigen.
+    private func step(_ delta: Int) {
+        let tabs = AppModel.Tab.allCases
+        guard let index = tabs.firstIndex(of: app.tab), tabs.indices.contains(index + delta) else { return }
+        app.camera.haptics.detent()
+        withAnimation(Motion.settle) { app.show(tabs[index + delta]) }
     }
 }
 

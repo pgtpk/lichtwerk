@@ -10,7 +10,7 @@ final class FilmProfileTests: XCTestCase {
         XCTAssertEqual(library.lenses.count, 7)
         XCTAssertEqual(library.films.filter(\.isMonochrome).count, 6)
         XCTAssertEqual(Set(library.films.map(\.id)).count, 12)
-        XCTAssertEqual(Set(library.lenses.map(\.id)).count, 6)
+        XCTAssertEqual(Set(library.lenses.map(\.id)).count, 7)
     }
 
     func testEveryFilmHasItsOwnCharacter() {

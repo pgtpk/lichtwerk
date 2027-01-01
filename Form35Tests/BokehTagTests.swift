@@ -237,29 +237,53 @@ final class ShotTagTests: XCTestCase {
         XCTAssertFalse(ShotTags.suggestions(for: "Sonnenblume", in: [a, b], profiles: profiles).contains("Sonnenblume"))
     }
 
-    func testContactSheetGroupsByDayAndFilmInStripsOfSix() {
+    func testArchiveIsOrderedByTimeNewestFirst() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
-        let day: TimeInterval = 86_400
-        let base = Date(timeIntervalSince1970: 1_800_000_000 - 1_800_000_000.truncatingRemainder(dividingBy: day) + 3_600)
-        func make(_ offset: TimeInterval, film: String, number: Int) -> ShotRecord {
+        func make(_ year: Int, _ month: Int, _ day: Int, number: Int) -> ShotRecord {
             var record = shot()
-            record.capturedAt = base.addingTimeInterval(offset)
-            record.filmID = film
+            record.capturedAt = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12, minute: number))!
             record.frameNumber = number
             return record
         }
-        // Tag 1: acht Bilder auf einem Film. Tag 2: zwei auf demselben Film, dann eins auf einem anderen.
-        var shots = (0..<8).map { make(TimeInterval($0 * 60), film: "mono400", number: $0 + 1) }
-        shots += [make(day, film: "mono400", number: 9), make(day + 60, film: "mono400", number: 10)]
-        shots += [make(day + 120, film: "color200", number: 11)]
-        let strips = ContactSheet.strips(shots.shuffled(), calendar: calendar)
-        XCTAssertEqual(strips.map { $0.frames.map(\.frameNumber) }, [[11], [9, 10], [1, 2, 3, 4, 5, 6], [7, 8]])
-        XCTAssertEqual(strips.map(\.opensGroup), [true, true, true, false])
-        XCTAssertEqual(strips.map(\.filmID), ["color200", "mono400", "mono400", "mono400"])
-        XCTAssertEqual(ContactSheet.stripID(of: shots[7].id, in: strips), strips[3].id)
-        XCTAssertNil(ContactSheet.stripID(of: UUID(), in: strips))
-        XCTAssertEqual(Set(strips.map(\.id)).count, strips.count)
+        let shots = [make(2026, 12, 30, number: 1), make(2026, 12, 31, number: 2), make(2027, 1, 1, number: 3), make(2027, 1, 1, number: 4)]
+
+        let periods = ArchiveTime.periods(shots.shuffled(), calendar: calendar)
+        XCTAssertEqual(periods, [.all, .month(year: 2027, month: 1), .month(year: 2026, month: 12)])
+        XCTAssertEqual(ArchiveTime.title(.all), "Alles")
+        XCTAssertEqual(ArchiveTime.title(periods[1]), "Januar 2027")
+        XCTAssertEqual(ArchiveTime.shortTitle(periods[2]), "Dez 26")
+        XCTAssertTrue(ArchiveTime.contains(periods[2], shots[0].capturedAt, calendar: calendar))
+        XCTAssertFalse(ArchiveTime.contains(periods[2], shots[2].capturedAt, calendar: calendar))
+        XCTAssertTrue(ArchiveTime.contains(.all, shots[2].capturedAt, calendar: calendar))
+
+        let months = ArchiveTime.sections(shots.shuffled(), byDay: false, calendar: calendar)
+        XCTAssertEqual(months.map { $0.shots.map(\.frameNumber) }, [[4, 3], [2, 1]])
+        XCTAssertEqual(months.map(\.title), ["Januar 2027", "Dezember 2026"])
+        let days = ArchiveTime.sections(Array(shots.prefix(2)), byDay: true, calendar: calendar)
+        XCTAssertEqual(days.map { $0.shots.map(\.frameNumber) }, [[2], [1]])
+        XCTAssertEqual(days.map(\.title), ["31. Dezember", "30. Dezember"])
+        XCTAssertEqual(Set(months.map(\.id)).count, 2)
+    }
+
+    func testPagerFollowsTheTimeFilter() {
+        var old = shot()
+        old.capturedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let recent = shot()
+        let period = ArchiveTime.month(of: recent.capturedAt)
+        let paged = ArchiveFilter.pager([old, recent], favoritesOnly: false, keeping: nil, profiles: profiles, period: period)
+        XCTAssertEqual(paged.map(\.id), [recent.id])
+    }
+
+    func testThumbnailFingerprintIsStableAndFollowsTheDevelopment() {
+        var record = shot()
+        let first = ThumbnailStore.fingerprint(record)
+        XCTAssertEqual(first, ThumbnailStore.fingerprint(record))
+        XCTAssertEqual(first.count, 16)
+        record.settings.exposure = 0.5
+        XCTAssertNotEqual(first, ThumbnailStore.fingerprint(record))
+        XCTAssertTrue(ThumbnailStore.fileName(record, size: 300).hasPrefix(ThumbnailStore.prefix(record, size: 300)))
+        XCTAssertNotEqual(ThumbnailStore.prefix(record, size: 300), ThumbnailStore.prefix(record, size: 600))
     }
 
     func testOlderRecordsHaveNoTagsAndNoDepth() throws {

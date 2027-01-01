@@ -32,15 +32,28 @@ struct DevelopedImage: View {
                 image = cached
                 return
             }
+            // Erst die Platte: Dort liegt das Bild, wenn es schon einmal entwickelt wurde.
+            let shot = shot
+            let size = maxLongSide
+            let stored = await Task.detached(priority: .userInitiated) {
+                ThumbnailStore.read(shot, size: size).map(SendableImage.init(cgImage:))
+            }.value
+            guard !Task.isCancelled else { return }
+            if let stored {
+                app.thumbnails.store(stored.cgImage, for: key)
+                image = stored.cgImage
+                return
+            }
             guard let developer = app.developer else {
                 failed = true
                 return
             }
-            let result = await developer.image(for: shot, maxLongSide: maxLongSide)?.cgImage
+            let result = await developer.image(for: shot, maxLongSide: maxLongSide)
             guard !Task.isCancelled else { return }
             if let result {
-                app.thumbnails.store(result, for: key)
-                withAnimation(Motion.fade) { image = result }
+                app.thumbnails.store(result.cgImage, for: key)
+                withAnimation(Motion.fade) { image = result.cgImage }
+                Task.detached(priority: .utility) { ThumbnailStore.write(result.cgImage, shot: shot, size: size) }
             } else {
                 failed = true
             }
@@ -205,17 +218,15 @@ struct ZoomableImage: UIViewRepresentable {
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             onZoomChange(scrollView.zoomScale > 1.01)
-            if scrollView.isZooming, scrollView.zoomScale < 0.82 { pinchedSmall = true }
+            // Schließt, sobald das Bild deutlich zusammengezogen ist, nicht erst beim Loslassen.
+            if scrollView.isZooming, scrollView.zoomScale < 0.8, !pinchedSmall {
+                pinchedSmall = true
+                onPinchClose()
+            }
         }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
             pinchedSmall = false
-        }
-
-        func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-            guard pinchedSmall else { return }
-            pinchedSmall = false
-            onPinchClose()
         }
 
         @objc func singleTap() { onTap() }

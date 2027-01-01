@@ -166,6 +166,12 @@ final class Library {
         await update(current)
     }
 
+    func markSavedToPhotos(_ id: UUID) async {
+        guard var current = shots.first(where: { $0.id == id }) else { return }
+        current.savedToPhotos = Date()
+        await update(current)
+    }
+
     /// Setzt die Tags einer Aufnahme.
     func setTags(_ tags: [String], for id: UUID) async {
         guard var current = shots.first(where: { $0.id == id }) else { return }
@@ -178,6 +184,7 @@ final class Library {
     func delete(_ shot: ShotRecord) async -> Bool {
         do {
             try await repository?.delete(shot)
+            ThumbnailStore.remove(shotID: shot.id)
         } catch {
             notice = "Die Aufnahme ließ sich nicht löschen."
             return false

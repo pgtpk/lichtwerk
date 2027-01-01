@@ -171,7 +171,8 @@ final class CameraSession: NSObject, @unchecked Sendable {
     /// Scheitert nur die zweite Kamera, kommt das erste Foto trotzdem zurück.
     /// `primaryOnly` und `compact` gelten für die Einzelbilder einer Langzeitbelichtung:
     /// nur die Kamera des Suchers, in der kleinsten Fotogröße des Formats und ohne aufwendige Nachbearbeitung.
-    func capturePhotos(primaryOnly: Bool = false, compact: Bool = false) async throws -> [CapturedPhoto] {
+    /// `fast` verzichtet auf die aufwendige Nachbearbeitung der Kamera, damit Bilder einer Serie dichter folgen.
+    func capturePhotos(primaryOnly: Bool = false, compact: Bool = false, fast: Bool = false) async throws -> [CapturedPhoto] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.session.isRunning, let capabilities = self.capabilities else {
@@ -190,7 +191,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
                         ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
                         : AVCapturePhotoSettings()
                     settings.maxPhotoDimensions = output.maxPhotoDimensions
-                    settings.photoQualityPrioritization = output.maxPhotoQualityPrioritization
+                    settings.photoQualityPrioritization = fast ? .speed : output.maxPhotoQualityPrioritization
                     if compact {
                         let smallest = self.device?.activeFormat.supportedMaxPhotoDimensions.min { lhs, rhs in
                             Int(lhs.width) * Int(lhs.height) < Int(rhs.width) * Int(rhs.height)

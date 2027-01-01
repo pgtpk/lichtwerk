@@ -48,6 +48,8 @@ struct ShotRecord: Codable, Hashable, Identifiable, Sendable {
     var hasDepth = false
     /// Erkannte und von Hand vergebene Tags. `nil` heißt: noch nicht ausgewertet.
     var tags: [String]?
+    /// Wann die Aufnahme als Favorit in die Fotos-App gesichert wurde. Danach wird sie nicht erneut gesichert.
+    var savedToPhotos: Date?
 
     /// Auflösung des Ausschnitts in Megapixeln.
     var megapixels: Double {
@@ -88,6 +90,7 @@ extension ShotRecord {
         place = try c.decodeIfPresent(PlaceStamp.self, forKey: .place)
         hasDepth = try c.decodeIfPresent(Bool.self, forKey: .hasDepth) ?? false
         tags = try c.decodeIfPresent([String].self, forKey: .tags)
+        savedToPhotos = try c.decodeIfPresent(Date.self, forKey: .savedToPhotos)
     }
 }
 

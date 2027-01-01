@@ -207,3 +207,60 @@ struct Dial: View {
         }
     }
 }
+
+/// Die Skala eines Werts: ein Band aus Stufen, der gewählte Wert steht in der Mitte über der Marke.
+struct ValueScale: View {
+    let title: String
+    let labels: [String]
+    /// Stelle auf der Skala; zwischen zwei Stufen, solange der Finger zieht.
+    let position: CGFloat
+    let tint: Color
+
+    /// Abstand zweier Stufen.
+    var cell: CGFloat = 50
+
+    var body: some View {
+        GeometryReader { proxy in
+            let mid = proxy.size.width / 2
+            let center = Int(position.rounded())
+            let last = max(0, min(labels.count - 1, center + 4))
+            let range = min(max(0, center - 4), last)...last
+            ZStack {
+                ForEach(Array(range), id: \.self) { index in
+                    if labels.indices.contains(index) {
+                        let distance = CGFloat(index) - position
+                        let selected = index == center
+                        Text(labels[index])
+                            .font(.system(size: 15, weight: selected ? .semibold : .medium).monospacedDigit())
+                            .foregroundStyle(selected ? tint : Palette.ivory)
+                            .opacity(Double(max(0, 1 - abs(distance) * 0.28)))
+                            .scaleEffect(selected ? 1.1 : 1)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .position(x: mid + distance * cell, y: proxy.size.height / 2 + 4)
+                    }
+                }
+                Text(title.uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1)
+                    .foregroundStyle(Palette.ivory.opacity(0.55))
+                    .position(x: mid, y: 9)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 14, height: 2)
+                    .position(x: mid, y: proxy.size.height - 5)
+            }
+        }
+        .frame(height: 54)
+        .background(Palette.carbon.opacity(0.66))
+        .mask {
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16),
+                        .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}

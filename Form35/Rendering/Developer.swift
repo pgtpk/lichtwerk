@@ -1,6 +1,9 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
+import ImageIO
 import Metal
+import UniformTypeIdentifiers
 
 /// Entwickelt gespeicherte Aufnahmen: lädt den Ausschnitt des Originals und rechnet die Filmsimulation darüber.
 /// Nichtdestruktiv; dieselbe Aufnahme mit denselben Werten ergibt immer dasselbe Bild.
@@ -102,6 +105,64 @@ final class Developer: Sendable {
     func image(for shot: ShotRecord, maxLongSide: Int) async -> SendableImage? {
         guard let session = await makeSession(for: shot, maxLongSide: maxLongSide) else { return nil }
         return await render(session, shot: shot)
+    }
+}
+
+/// Entwickelte Miniaturen auf der Platte, damit die Übersicht beim nächsten Öffnen sofort steht.
+/// Der Dateiname enthält einen Fingerabdruck der Entwicklung; ändert sie sich, entsteht eine neue Datei
+/// und die alte derselben Aufnahme und Größe wird entfernt.
+enum ThumbnailStore {
+    /// Wird erhöht, wenn sich Film- oder Objektivprofile ändern; alte Miniaturen gelten dann nicht mehr.
+    static let revision = 3
+    /// Größere Bilder lohnen die Platte nicht.
+    static let maximumSize = 1200
+
+    private static let directory: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let url = caches.appendingPathComponent("form35-miniaturen", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    /// Fingerabdruck der Entwicklung, über Programmstarts hinweg gleich.
+    static func fingerprint(_ shot: ShotRecord) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        var data = (try? encoder.encode(shot.settings)) ?? Data()
+        data.append(Data("|\(shot.filmID)|\(shot.lensID)|\(shot.crop.x),\(shot.crop.y),\(shot.crop.width),\(shot.crop.height)|\(revision)".utf8))
+        return SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func prefix(_ shot: ShotRecord, size: Int) -> String { "\(shot.id.uuidString)-\(size)-" }
+
+    static func fileName(_ shot: ShotRecord, size: Int) -> String { prefix(shot, size: size) + fingerprint(shot) + ".jpg" }
+
+    static func read(_ shot: ShotRecord, size: Int) -> CGImage? {
+        guard size <= maximumSize, let url = directory?.appendingPathComponent(fileName(shot, size: size)),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+        else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
+    static func write(_ image: CGImage, shot: ShotRecord, size: Int) {
+        guard size <= maximumSize, let directory else { return }
+        let name = fileName(shot, size: size)
+        let stale = prefix(shot, size: size)
+        for old in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where old.hasPrefix(stale) && old != name {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old))
+        }
+        let url = directory.appendingPathComponent(name)
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        CGImageDestinationFinalize(destination)
+    }
+
+    /// Entfernt alle Miniaturen einer Aufnahme.
+    static func remove(shotID: UUID) {
+        guard let directory else { return }
+        for old in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where old.hasPrefix(shotID.uuidString) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old))
+        }
     }
 }
 

@@ -35,6 +35,11 @@ final class AppModel {
     var archiveFavoritesOnly = false
     /// Suche im Archiv: nur Aufnahmen, deren Tags dazu passen.
     var archiveQuery = ""
+    /// Zeitraum, auf den das Archiv eingegrenzt ist.
+    var archivePeriod = ArchivePeriod.all
+    private var savingFavorites = false
+    private var photosDenied = false
+    private var saveAttempted = Set<UUID>()
     private var tagging = false
     private var tagAttempted = Set<UUID>()
     /// Im Archiv blendet ein Tipp auf das Bild alle Bedienelemente aus.
@@ -101,6 +106,9 @@ final class AppModel {
         if shot.map({ ShotTags.matches(archiveQuery, shot: $0, profiles: library.profiles) }) != true {
             archiveQuery = ""
         }
+        if shot.map({ ArchiveTime.contains(archivePeriod, $0.capturedAt) }) != true {
+            archivePeriod = .all
+        }
         archiveGrid = false
         chromeHidden = false
         tab = .archive
@@ -125,6 +133,49 @@ final class AppModel {
                 await library.setTags(found, for: shot.id)
             }
             tagging = false
+        }
+    }
+
+    /// Entwickelt eine Aufnahme in voller Größe des Ausschnitts und schreibt sie als Datei zum Teilen oder Sichern.
+    func exportFile(_ shot: ShotRecord, format: ExportFormat) async -> URL? {
+        guard let developer else { return nil }
+        let film = library.profiles.film(shot.filmID)
+        let lens = library.profiles.lens(shot.lensID)
+        let roll = library.roll(for: shot)
+        let longSide = min(max(shot.cropPixelSize.width, shot.cropPixelSize.height), Developer.maximumExportSide)
+        // Ortsstempel nur, wenn er eingeschaltet ist und die Aufnahme einen Ort trägt.
+        let defaults = UserDefaults.standard
+        let stampText = defaults.bool(forKey: Pref.stampOnExport)
+            ? shot.place?.text(withCoordinates: defaults.bool(forKey: Pref.showCoordinates)) : nil
+        let developed = await developer.image(for: shot, maxLongSide: longSide)
+        return await Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let developed else { return nil }
+            let metadata = Exporter.metadata(shot: shot, film: film, lens: lens)
+            let image = stampText.map { Exporter.stamp(developed.cgImage, text: $0) } ?? developed.cgImage
+            guard let data = try? Exporter.data(image: image, format: format, metadata: metadata) else { return nil }
+            return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: shot, roll: roll, format: format))
+        }.value
+    }
+
+    /// Sichert Favoriten, die noch nicht dort liegen, entwickelt in die Fotos-App. Jede Aufnahme nur einmal;
+    /// wer das Herz entfernt und wieder setzt, bekommt kein zweites Bild.
+    func saveFavoritesToPhotos() {
+        guard !savingFavorites, !photosDenied, !Self.isRunningTests else { return }
+        savingFavorites = true
+        Task {
+            while let shot = library.shots.last(where: { $0.favorite && $0.savedToPhotos == nil && !saveAttempted.contains($0.id) }) {
+                saveAttempted.insert(shot.id)
+                guard let url = await exportFile(shot, format: .heif) else { continue }
+                let outcome = await PhotoSaver.save(fileAt: url)
+                if outcome == .saved {
+                    await library.markSavedToPhotos(shot.id)
+                } else if outcome == .denied {
+                    photosDenied = true
+                    library.notice = "form35 darf nicht in Fotos sichern. Das lässt sich in den iOS-Einstellungen erlauben."
+                    break
+                }
+            }
+            savingFavorites = false
         }
     }
 

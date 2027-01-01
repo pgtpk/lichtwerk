@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Archive. Öffnet mit der zuletzt aufgenommenen Aufnahme im Vollbild; seitlich wischen blättert,
-/// zwei Finger zoomen, nach oben wischen zeigt die Aufnahmedaten. Zwei Finger zusammenziehen führt auf den
-/// Kontaktbogen: alle Aufnahmen als Filmstreifen, mit Suche nach Tags und Mehrfachauswahl.
+/// zwei Finger zoomen, nach oben wischen zeigt die Aufnahmedaten. Zwei Finger zusammenziehen führt in die
+/// Übersicht: alle Aufnahmen nach Zeit geordnet, in wählbarer Dichte, mit Zeitfilter, Suche und Mehrfachauswahl.
 struct ArchiveScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
@@ -21,6 +21,15 @@ struct ArchiveScreen: View {
     @State private var picked: Set<UUID> = []
     @State private var confirmDeletePicked = false
     @State private var progress: String?
+    /// Bilder je Reihe in der Übersicht.
+    @AppStorage("form35.archive.columns") private var columns = 4
+    /// Skala des Zeitfilters: offen, solange über den Zeitraum gewischt wird.
+    @State private var periodBand = false
+    @State private var periodStart: Int?
+    @State private var periodDrift: CGFloat = 0
+    @State private var periodTick = 0
+
+    private static let densities = [1, 2, 4, 6]
 
     private var library: Library { app.library }
 
@@ -31,20 +40,33 @@ struct ArchiveScreen: View {
                 Text("Noch keine Aufnahme.")
                     .font(Typography.value)
                     .foregroundStyle(theme.dim)
-            } else if app.archiveGrid {
-                sheet
-                    .transition(.opacity.combined(with: .scale(scale: 1.06)))
             } else {
-                // Das Bild wächst aus dem Bogen heraus und sinkt beim Schließen dorthin zurück.
-                pager
-                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+                // Die Übersicht bleibt stehen, auch unter dem Einzelbild. So muss beim Zurückkehren nichts neu
+                // aufgebaut werden, und der Übergang ist nur ein Überblenden mit leichtem Zoom.
+                overview
+                    .opacity(app.archiveGrid ? 1 : 0)
+                    .scaleEffect(app.archiveGrid ? 1 : 1.05)
+                    .allowsHitTesting(app.archiveGrid)
+                    .accessibilityHidden(!app.archiveGrid)
+                if !app.archiveGrid {
+                    pager
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                        .zIndex(1)
+                }
             }
         }
-        .animation(Motion.settle, value: app.archiveGrid)
+        .animation(.spring(response: 0.46, dampingFraction: 0.94), value: app.archiveGrid)
         .onAppear {
             selection = app.archiveShotID ?? library.shots.last?.id
             searching = !app.archiveQuery.isEmpty
             app.tagPending()
+            app.saveFavoritesToPhotos()
+        }
+        .task(id: periodTick) {
+            guard periodTick > 0 else { return }
+            try? await Task.sleep(for: .seconds(0.9))
+            guard !Task.isCancelled, periodStart == nil else { return }
+            withAnimation(Motion.quick) { periodBand = false }
         }
         .onChange(of: app.archiveGrid) { _, grid in
             if !grid { endSelecting() }
@@ -92,7 +114,7 @@ struct ArchiveScreen: View {
     private var pagerShots: [ShotRecord] {
         ArchiveFilter.pager(
             library.shots, favoritesOnly: app.archiveFavoritesOnly, keeping: selection,
-            query: app.archiveQuery, profiles: library.profiles
+            query: app.archiveQuery, profiles: library.profiles, period: app.archivePeriod
         )
     }
 
@@ -109,7 +131,7 @@ struct ArchiveScreen: View {
                     }, onZoomChange: { value in
                         if shot.id == selection { zoomed = value }
                     }, onPinchClose: {
-                        withAnimation(Motion.settle) { app.archiveGrid = true }
+                            app.archiveGrid = true
                     })
                     .tag(Optional(shot.id))
                 }
@@ -136,7 +158,7 @@ struct ArchiveScreen: View {
         let index = (shots.firstIndex { $0.id == shot.id } ?? 0) + 1
         return VStack(spacing: 0) {
             HStack {
-                glyph("chevron.left", label: "Zum Kontaktbogen") {
+                glyph("chevron.left", label: "Zur Übersicht") {
                     app.archiveGrid = true
                 }
                 Spacer()
@@ -189,7 +211,10 @@ struct ArchiveScreen: View {
                 }
                 glyph(shot.favorite ? "heart.fill" : "heart", label: shot.favorite ? "Favorit entfernen" : "Als Favorit markieren") {
                     app.camera.haptics.detent()
-                    Task { await library.toggleFavorite(shot) }
+                    Task {
+                        await library.toggleFavorite(shot)
+                        app.saveFavoritesToPhotos()
+                    }
                 }
             }
             .padding(.horizontal, Spacing.xs)
@@ -218,64 +243,103 @@ struct ArchiveScreen: View {
         .accessibilityLabel(label)
     }
 
-    // MARK: - Kontaktbogen
+    // MARK: - Übersicht
 
-    /// Die Aufnahmen des Bogens in zeitlicher Folge, nach Favoriten und Suche gefiltert.
-    private var sheetShots: [ShotRecord] {
+    /// Die Aufnahmen der Übersicht, nach Favoriten, Suche und Zeitraum gefiltert.
+    private var overviewShots: [ShotRecord] {
         let profiles = library.profiles
         let query = app.archiveQuery
+        let period = app.archivePeriod
         return library.shots.filter { shot in
-            (!app.archiveFavoritesOnly || shot.favorite) && ShotTags.matches(query, shot: shot, profiles: profiles)
+            (!app.archiveFavoritesOnly || shot.favorite)
+                && ArchiveTime.contains(period, shot.capturedAt)
+                && ShotTags.matches(query, shot: shot, profiles: profiles)
         }
     }
 
-    private var sheet: some View {
-        let shots = sheetShots
-        let strips = ContactSheet.strips(shots)
+    /// Größe der Miniatur je Dichte: gerade so groß, wie das Bild auf dem Schirm steht.
+    private var thumbnailSize: Int {
+        switch columns {
+        case 1: 1200
+        case 2: 600
+        default: 300
+        }
+    }
+
+    private var overview: some View {
+        let shots = overviewShots
+        let sections = ArchiveTime.sections(shots, byDay: app.archivePeriod != .all)
+        let gap: CGFloat = columns == 1 ? 12 : 2
         return VStack(spacing: 0) {
-            sheetHeader(count: shots.count)
+            overviewHeader(count: shots.count)
                 .padding(.top, insets.top + MenuBar.height + Spacing.xs)
-                .padding(.bottom, Spacing.xs)
+                .padding(.bottom, Spacing.xxs)
                 .animation(Motion.quick, value: searching)
                 .animation(Motion.quick, value: selecting)
 
+            if periodBand {
+                let periods = ArchiveTime.periods(library.shots)
+                ValueScale(
+                    title: "Zeitraum", labels: periods.map(ArchiveTime.shortTitle),
+                    position: CGFloat(periods.firstIndex(of: app.archivePeriod) ?? 0) + periodDrift,
+                    tint: app.archivePeriod == .all ? Palette.signalRed : Palette.amber, cell: 68
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, Spacing.xs)
+                .transition(.opacity.combined(with: .offset(y: -6)))
+            }
             if searching, !selecting {
                 suggestions
             }
 
             ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(strips) { strip in
-                            ContactStrip(
-                                strip: strip, filmName: library.profiles.film(strip.filmID).name,
-                                current: selection, selecting: selecting, picked: picked,
-                                onTap: { shot in tapFrame(shot) },
-                                onHold: { shot in
-                                    app.camera.haptics.press()
-                                    withAnimation(Motion.quick) {
-                                        selecting = true
-                                        picked.insert(shot.id)
-                                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: max(columns, 1)), spacing: gap) {
+                        ForEach(sections) { section in
+                            Section {
+                                ForEach(section.shots) { shot in
+                                    cell(shot)
+                                        .id(shot.id)
                                 }
-                            )
-                            .id(strip.id)
-                        }
-                        if shots.isEmpty {
-                            Text(app.archiveQuery.isEmpty ? "Noch keine Favoriten." : "Keine Aufnahme passt zu „\(app.archiveQuery)“.")
-                                .font(Typography.value)
+                            } header: {
+                                HStack {
+                                    Text(section.title.uppercased())
+                                    Spacer()
+                                    Text("\(section.shots.count)")
+                                }
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .tracking(1.2)
                                 .foregroundStyle(theme.dim)
-                                .padding(.top, Spacing.xl)
+                                .padding(.horizontal, 18)
+                                .padding(.top, Spacing.m)
+                                .padding(.bottom, Spacing.xs)
+                            }
                         }
                     }
-                    .padding(.horizontal, 10)
                     .padding(.bottom, insets.bottom + (selecting ? 84 : Spacing.l))
+                    .animation(Motion.settle, value: columns)
+
+                    if shots.isEmpty {
+                        Text(emptyText)
+                            .font(Typography.value)
+                            .foregroundStyle(theme.dim)
+                            .multilineTextAlignment(.center)
+                            .padding(Spacing.xl)
+                    }
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.immediately)
+                // Zwei Finger: auseinander zeigt weniger Bilder größer, zusammen mehr Bilder kleiner.
+                .simultaneousGesture(MagnifyGesture().onEnded { value in
+                    if value.magnification > 1.2 { stepDensity(-1) }
+                    if value.magnification < 0.83 { stepDensity(1) }
+                })
                 .onAppear {
-                    // Der Bogen öffnet an der Stelle des zuletzt gezeigten Bilds.
-                    if let id = ContactSheet.stripID(of: selection, in: strips) { reader.scrollTo(id, anchor: .center) }
+                    if let selection { reader.scrollTo(selection, anchor: .center) }
+                }
+                .onChange(of: app.archiveGrid) { _, grid in
+                    // Zurück aus dem Einzelbild steht die Übersicht an dessen Stelle.
+                    if grid, let selection { reader.scrollTo(selection, anchor: .center) }
                 }
             }
         }
@@ -287,6 +351,68 @@ struct ArchiveScreen: View {
             }
         }
         .animation(Motion.settle, value: selecting)
+        .animation(Motion.quick, value: periodBand)
+    }
+
+    private var emptyText: String {
+        if !app.archiveQuery.isEmpty { return "Keine Aufnahme passt zu „\(app.archiveQuery)“." }
+        if app.archiveFavoritesOnly { return "Noch keine Favoriten." }
+        return "Keine Aufnahme in diesem Zeitraum."
+    }
+
+    private func stepDensity(_ delta: Int) {
+        let all = Self.densities
+        let index = all.firstIndex(of: columns) ?? 2
+        let next = min(max(index + delta, 0), all.count - 1)
+        guard next != index else { return }
+        app.camera.haptics.detent()
+        withAnimation(Motion.settle) { columns = all[next] }
+    }
+
+    /// Ein Bild der Übersicht, im vollen Format. Favoriten tragen eine rote Ecke.
+    private func cell(_ shot: ShotRecord) -> some View {
+        let isPicked = picked.contains(shot.id)
+        let corner: CGFloat = columns == 1 ? 30 : (columns == 2 ? 20 : (columns == 4 ? 13 : 10))
+        return Color(hex: 0x1A1A19)
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay { DevelopedImage(shot: shot, maxLongSide: thumbnailSize, fill: true) }
+            .clipped()
+            .overlay { Color.black.opacity(selecting && !isPicked ? 0.5 : 0) }
+            .overlay(alignment: .topTrailing) {
+                if shot.favorite {
+                    FavoriteCorner()
+                        .fill(Palette.signalRed)
+                        .frame(width: corner, height: corner)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if isPicked {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(Palette.ivory)
+                        .frame(width: 18, height: 18)
+                        .background(Palette.signalRed)
+                        .clipShape(Circle())
+                        .padding(4)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { tapFrame(shot) }
+            .onLongPressGesture(minimumDuration: 0.35) {
+                app.camera.haptics.press()
+                withAnimation(Motion.quick) {
+                    selecting = true
+                    picked.insert(shot.id)
+                }
+            }
+            .animation(Motion.quick, value: isPicked)
+            .animation(Motion.quick, value: selecting)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Aufnahme \(shot.frameNumber)\(shot.favorite ? ", Favorit" : "")")
+            .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 
     /// Ein Tipp öffnet das Bild; beim Auswählen wählt er es an oder ab.
@@ -303,7 +429,7 @@ struct ArchiveScreen: View {
         searchFocused = false
         selection = shot.id
         app.archiveShotID = shot.id
-        withAnimation(Motion.settle) { app.archiveGrid = false }
+        app.archiveGrid = false
     }
 
     private func endSelecting() {
@@ -312,11 +438,11 @@ struct ArchiveScreen: View {
     }
 
     @ViewBuilder
-    private func sheetHeader(count: Int) -> some View {
+    private func overviewHeader(count: Int) -> some View {
         HStack(spacing: 0) {
             if selecting {
                 Text(picked.isEmpty ? "Aufnahmen wählen" : (picked.count == 1 ? "1 gewählt" : "\(picked.count) gewählt"))
-                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
                     .foregroundStyle(theme.ink)
                     .contentTransition(.numericText())
                 Spacer()
@@ -362,11 +488,8 @@ struct ArchiveScreen: View {
                 .padding(.trailing, 12)
                 .transition(.opacity.combined(with: .move(edge: .trailing)))
             } else {
-                Text(count == 1 ? "1 Aufnahme" : "\(count) Aufnahmen")
-                    .font(.system(size: 15, weight: .medium).monospacedDigit())
-                    .foregroundStyle(theme.dim)
-                    .contentTransition(.numericText())
-                Spacer()
+                periodLabel(count: count)
+                Spacer(minLength: Spacing.xs)
                 gridGlyph("magnifyingglass", label: "Tags durchsuchen") {
                     searching = true
                     searchFocused = true
@@ -374,25 +497,97 @@ struct ArchiveScreen: View {
                 gridGlyph(app.archiveFavoritesOnly ? "heart.fill" : "heart", label: "Nur Favoriten") {
                     withAnimation(Motion.quick) { app.archiveFavoritesOnly.toggle() }
                 }
+                gridGlyph(densitySymbol, label: "Dichte: \(columns) je Reihe") {
+                    let all = Self.densities
+                    let index = all.firstIndex(of: columns) ?? 2
+                    app.camera.haptics.detent()
+                    withAnimation(Motion.settle) { columns = all[(index + 1) % all.count] }
+                }
                 gridGlyph("checkmark.circle", label: "Mehrere auswählen") {
                     withAnimation(Motion.quick) { selecting = true }
                 }
-                Menu {
-                    Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
-                    Button("Kontaktbogen als PDF") { exportSheet(pdf: true) }
-                } label: {
-                    Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundStyle(theme.ink)
-                        .frame(width: Spacing.touch, height: Spacing.touch)
-                }
-                .disabled(busy || count == 0)
-                .accessibilityLabel("Kontaktbogen exportieren")
             }
         }
-        .padding(.leading, 20)
-        .padding(.trailing, Spacing.xs)
+        .padding(.leading, 18)
+        .padding(.trailing, Spacing.xxs)
         .frame(height: Spacing.touch)
+    }
+
+    private var densitySymbol: String {
+        switch columns {
+        case 1: "square"
+        case 2: "square.grid.2x2"
+        case 4: "square.grid.3x3"
+        default: "square.grid.4x3.fill"
+        }
+    }
+
+    /// Der Zeitfilter: Zeitraum und Zahl der Aufnahmen. Seitlich darüber wischen geht durch die Monate,
+    /// fest drücken kehrt zu allem zurück, wie bei den Werten im Sucher.
+    private func periodLabel(count: Int) -> some View {
+        let period = app.archivePeriod
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 5) {
+                Text(ArchiveTime.title(period))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(period == .all ? theme.ink : Palette.amber)
+                    .contentTransition(.numericText())
+                Image(systemName: "chevron.left.chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(theme.dim.opacity(0.7))
+            }
+            Text(count == 1 ? "1 Aufnahme" : "\(count) Aufnahmen")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(theme.dim)
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .frame(height: Spacing.touch)
+        .contentShape(Rectangle())
+        .gesture(periodDrag)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4, maximumDistance: 8).onEnded { _ in
+                app.camera.haptics.press()
+                withAnimation(Motion.quick) {
+                    app.archivePeriod = .all
+                    periodBand = true
+                }
+                periodTick += 1
+            }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Zeitraum")
+        .accessibilityValue(ArchiveTime.title(period) + ", \(count) Aufnahmen")
+        .accessibilityAdjustableAction { direction in
+            let periods = ArchiveTime.periods(library.shots)
+            let index = (periods.firstIndex(of: period) ?? 0) + (direction == .increment ? 1 : -1)
+            if periods.indices.contains(index) { app.archivePeriod = periods[index] }
+        }
+    }
+
+    private var periodDrag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                let periods = ArchiveTime.periods(library.shots)
+                let current = periods.firstIndex(of: app.archivePeriod) ?? 0
+                if periodStart == nil {
+                    periodStart = current
+                    periodBand = true
+                }
+                guard let start = periodStart else { return }
+                let position = min(max(CGFloat(start) - value.translation.width / 56, 0), CGFloat(max(periods.count - 1, 0)))
+                let wanted = Int(position.rounded())
+                if wanted != current, periods.indices.contains(wanted) {
+                    app.camera.haptics.detent()
+                    withAnimation(Motion.quick) { app.archivePeriod = periods[wanted] }
+                }
+                periodDrift = min(max(position - CGFloat(wanted), -0.5), 0.5)
+            }
+            .onEnded { _ in
+                periodStart = nil
+                withAnimation(Motion.quick) { periodDrift = 0 }
+                periodTick += 1
+            }
     }
 
     /// Während der Eingabe: Tags des Archivs, die zur Suche passen. Ein Tipp übernimmt den Tag.
@@ -419,7 +614,8 @@ struct ArchiveScreen: View {
         }
     }
 
-    /// Was mit den gewählten Aufnahmen geschieht: teilen oder sichern über das Share Sheet von iOS, oder löschen.
+    /// Was mit den gewählten Aufnahmen geschieht: teilen oder sichern über das Share Sheet von iOS, als Kontaktbogen
+    /// ausgeben oder löschen.
     private var selectionBar: some View {
         HStack(spacing: 0) {
             Button {
@@ -442,6 +638,9 @@ struct ArchiveScreen: View {
                 ForEach(ExportFormat.allCases) { format in
                     Button(format.title) { sharePicked(format: format) }
                 }
+                Divider()
+                Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
+                Button("Kontaktbogen als PDF") { exportSheet(pdf: true) }
             } label: {
                 Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
                     .font(.system(size: 19, weight: .regular))
@@ -464,9 +663,9 @@ struct ArchiveScreen: View {
     private func gridGlyph(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(theme.ink)
-                .frame(width: Spacing.touch, height: Spacing.touch)
+                .frame(width: 42, height: Spacing.touch)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -483,7 +682,7 @@ struct ArchiveScreen: View {
             var urls: [URL] = []
             for (index, shot) in shots.enumerated() {
                 progress = "\(index + 1) / \(shots.count)"
-                if let url = await exportFile(shot, format: format) { urls.append(url) }
+                if let url = await app.exportFile(shot, format: format) { urls.append(url) }
             }
             busy = false
             progress = nil
@@ -537,7 +736,7 @@ struct ArchiveScreen: View {
     private func export(_ shot: ShotRecord, format: ExportFormat) {
         busy = true
         Task {
-            let url = await exportFile(shot, format: format)
+            let url = await app.exportFile(shot, format: format)
             busy = false
             if let url {
                 share = ShareItem(url: url)
@@ -547,30 +746,10 @@ struct ArchiveScreen: View {
         }
     }
 
-    /// Entwickelt eine Aufnahme und schreibt sie als Datei für das Share Sheet.
-    private func exportFile(_ shot: ShotRecord, format: ExportFormat) async -> URL? {
-        guard let developer = app.developer else { return nil }
-        let film = library.profiles.film(shot.filmID)
-        let lens = library.profiles.lens(shot.lensID)
-        let roll = library.roll(for: shot)
-        let longSide = min(max(shot.cropPixelSize.width, shot.cropPixelSize.height), Developer.maximumExportSide)
-        // Ortsstempel nur, wenn er eingeschaltet ist und die Aufnahme einen Ort trägt.
-        let defaults = UserDefaults.standard
-        let stampText = defaults.bool(forKey: Pref.stampOnExport)
-            ? shot.place?.text(withCoordinates: defaults.bool(forKey: Pref.showCoordinates)) : nil
-        let developed = await developer.image(for: shot, maxLongSide: longSide)
-        return await Task.detached(priority: .userInitiated) { () -> URL? in
-            guard let developed else { return nil }
-            let metadata = Exporter.metadata(shot: shot, film: film, lens: lens)
-            let image = stampText.map { Exporter.stamp(developed.cgImage, text: $0) } ?? developed.cgImage
-            guard let data = try? Exporter.data(image: image, format: format, metadata: metadata) else { return nil }
-            return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: shot, roll: roll, format: format))
-        }.value
-    }
-
     private func exportSheet(pdf: Bool) {
         guard let developer = app.developer else { return }
-        let shots = sheetShots
+        // Der Kontaktbogen zeigt die gewählten Aufnahmen in der Folge ihrer Entstehung.
+        let shots = library.shots.filter { picked.contains($0.id) }
         let title = "form 35    " + Date().formatted(date: .numeric, time: .omitted) + (app.archiveFavoritesOnly ? "    Favoriten" : "")
         let name = "form35-kontaktbogen." + (pdf ? "pdf" : "jpg")
         let profiles = library.profiles
@@ -594,6 +773,18 @@ struct ArchiveScreen: View {
                 library.notice = "Der Kontaktbogen ließ sich nicht erstellen."
             }
         }
+    }
+}
+
+/// Die rote Ecke eines Favoriten: ein Dreieck in der oberen rechten Ecke des Bilds.
+struct FavoriteCorner: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -798,11 +989,12 @@ enum ArchiveFilter {
     /// Die Aufnahmen zum Durchblättern. Mit Favoriten- oder Tagfilter nur die passenden und die gerade gezeigte
     /// Aufnahme; passt keine, bleibt alles sichtbar, damit das Archiv nie leer erscheint.
     static func pager(_ shots: [ShotRecord], favoritesOnly: Bool, keeping current: UUID?,
-                      query: String = "", profiles: ProfileLibrary? = nil) -> [ShotRecord] {
-        guard favoritesOnly || !query.isEmpty else { return shots }
+                      query: String = "", profiles: ProfileLibrary? = nil, period: ArchivePeriod = .all) -> [ShotRecord] {
+        guard favoritesOnly || !query.isEmpty || period != .all else { return shots }
         let matching = shots.filter { shot in
             if shot.id == current { return true }
             if favoritesOnly, !shot.favorite { return false }
+            if !ArchiveTime.contains(period, shot.capturedAt) { return false }
             if let profiles, !ShotTags.matches(query, shot: shot, profiles: profiles) { return false }
             return true
         }
