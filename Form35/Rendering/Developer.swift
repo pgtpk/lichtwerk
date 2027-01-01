@@ -21,15 +21,36 @@ final class Developer: Sendable {
     /// Eine vorbereitete Quelle, damit die Dunkelkammer bei jeder Reglerbewegung nur neu rechnet und nicht neu lädt.
     final class Session: @unchecked Sendable {
         fileprivate let source: MTLTexture
+        /// Tiefenkarte des Ausschnitts, sofern die Aufnahme eine mitbringt.
+        fileprivate let depthMap: DepthMap?
+        fileprivate let depth: MTLTexture?
         let shotID: UUID
         let width: Int
         let height: Int
 
-        fileprivate init(source: MTLTexture, shotID: UUID) {
+        private let lock = NSLock()
+        private var blurredKey: BokehUniforms?
+        private var blurred: MTLTexture?
+
+        fileprivate init(source: MTLTexture, depthMap: DepthMap?, depth: MTLTexture?, shotID: UUID) {
             self.source = source
+            self.depthMap = depthMap
+            self.depth = depth
             self.shotID = shotID
             width = source.width
             height = source.height
+        }
+
+        /// Die Quelle mit Schärfentiefe. Bleibt liegen, solange sich Blende und Schärfeebene nicht ändern,
+        /// damit die übrigen Regler nicht jedes Mal neu unscharf rechnen.
+        fileprivate func source(with uniforms: BokehUniforms, make: () -> MTLTexture?) -> MTLTexture {
+            lock.lock()
+            defer { lock.unlock() }
+            if blurredKey == uniforms, let blurred { return blurred }
+            guard let texture = make() else { return source }
+            blurredKey = uniforms
+            blurred = texture
+            return texture
         }
     }
 
@@ -40,7 +61,9 @@ final class Developer: Sendable {
             guard let image = ImageLoader.load(url: url, crop: shot.crop, maxPixelSize: maxLongSide),
                   let texture = renderer.makeSource(from: image.cgImage)
             else { return nil as Session? }
-            return Session(source: texture, shotID: shot.id)
+            let depthMap = shot.hasDepth ? DepthLoader.load(url: url)?.cropped(to: shot.crop) : nil
+            let depth = depthMap.flatMap { renderer.makeDepthTexture($0) }
+            return Session(source: texture, depthMap: depth == nil ? nil : depthMap, depth: depth, shotID: shot.id)
         }.value
     }
 
@@ -57,7 +80,20 @@ final class Developer: Sendable {
             )
             view.bypass = before
             let uniforms = FilmMath.uniforms(film: film, lens: lens, settings: settings, seed: shot.seed, view: view)
-            return renderer.render(source: session.source, uniforms: uniforms, width: session.width, height: session.height)
+            var source = session.source
+            // Erst das Objektiv mit seiner Schärfentiefe, dann der Film.
+            if !before, let map = session.depthMap, let depth = session.depth {
+                let point = CGPoint(x: settings.focusX ?? 0.5, y: settings.focusY ?? 0.5)
+                let focus = map.normalized(map.disparity(at: point))
+                if let bokeh = BokehMath.uniforms(
+                    aperture: settings.aperture, lens: lens, focus: focus, width: session.width, height: session.height
+                ) {
+                    source = session.source(with: bokeh) {
+                        renderer.bokeh(source: session.source, depth: depth, uniforms: bokeh)
+                    }
+                }
+            }
+            return renderer.render(source: source, uniforms: uniforms, width: session.width, height: session.height)
                 .map(SendableImage.init(cgImage:))
         }.value
     }

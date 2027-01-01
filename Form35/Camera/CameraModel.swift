@@ -130,7 +130,10 @@ final class CameraModel {
         do {
             let caps = try await session.start(wanted)
             capabilities = caps
-            setup = wanted
+            setup = CameraSetup(position: wanted.position, dual: wanted.dual, depth: wanted.depth && caps.capturesDepth)
+            if wanted.depth, !caps.capturesDepth {
+                notice = "Diese Kamera liefert keine Tiefenkarte."
+            }
             shutterIndex = nearestIndex(in: caps.shutterSteps, to: 1.0 / 125)
             isoIndex = nearestIndex(in: caps.isoSteps.map(Double.init), to: 400)
             phase = .running
@@ -143,6 +146,10 @@ final class CameraModel {
         } catch CameraError.dualUnavailable where wanted.dual {
             notice = CameraError.dualUnavailable.errorDescription
             await run(CameraSetup(position: wanted.position, dual: false))
+        } catch where wanted.depth {
+            // Mit Tiefe ließ sich die Kamera nicht einrichten; ohne läuft sie weiter.
+            notice = "Die Tiefenkarte steht gerade nicht zur Verfügung."
+            await run(CameraSetup(position: wanted.position, dual: wanted.dual))
         } catch {
             phase = .unavailable((error as? LocalizedError)?.errorDescription ?? "Die Kamera ließ sich nicht starten.")
         }
@@ -152,7 +159,12 @@ final class CameraModel {
 
     /// Wechselt zwischen Rück- und Frontkamera.
     func flip() async {
-        await change(CameraSetup(position: setup.position.other, dual: setup.dual))
+        await change(CameraSetup(position: setup.position.other, dual: setup.dual, depth: setup.depth))
+    }
+
+    /// Schaltet die Aufnahme der Tiefenkarte ein oder aus. Sie schließt die gleichzeitige Aufnahme aus.
+    func toggleDepth() async {
+        await change(CameraSetup(position: setup.position, dual: false, depth: !setup.depth))
     }
 
     /// Schaltet die gleichzeitige Aufnahme mit beiden Kameras ein oder aus.
@@ -420,7 +432,8 @@ final class CameraModel {
                     settings: DevelopmentSettings(filter: library.effectiveFilter, aperture: library.aperture),
                     camera: photo.camera,
                     pairID: pairID,
-                    place: placeProvider?()
+                    place: placeProvider?(),
+                    hasDepth: index == 0 && photo.hasDepth
                 )
                 // Erst wenn Original und Metadaten sicher auf dem Speicher liegen, zählt die Aufnahme.
                 try await repository.save(original: photo.data, record: record)

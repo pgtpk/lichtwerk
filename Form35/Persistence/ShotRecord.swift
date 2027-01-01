@@ -44,6 +44,10 @@ struct ShotRecord: Codable, Hashable, Identifiable, Sendable {
     var pairID: UUID?
     /// Ort der Aufnahme. Nur gesetzt, wenn das Info-Icon „Ort“ beim Auslösen eingeschaltet war.
     var place: PlaceStamp?
+    /// Ob die Originaldatei eine Tiefenkarte enthält. Nur dann lässt sich Schärfentiefe rechnen.
+    var hasDepth = false
+    /// Erkannte und von Hand vergebene Tags. `nil` heißt: noch nicht ausgewertet.
+    var tags: [String]?
 
     /// Auflösung des Ausschnitts in Megapixeln.
     var megapixels: Double {
@@ -82,6 +86,8 @@ extension ShotRecord {
         camera = try c.decodeIfPresent(CameraPosition.self, forKey: .camera) ?? .back
         pairID = try c.decodeIfPresent(UUID.self, forKey: .pairID)
         place = try c.decodeIfPresent(PlaceStamp.self, forKey: .place)
+        hasDepth = try c.decodeIfPresent(Bool.self, forKey: .hasDepth) ?? false
+        tags = try c.decodeIfPresent([String].self, forKey: .tags)
     }
 }
 

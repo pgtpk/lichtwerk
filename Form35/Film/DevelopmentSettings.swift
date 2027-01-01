@@ -18,11 +18,16 @@ struct DevelopmentSettings: Codable, Hashable, Sendable {
     var filter: ColorFilter = .neutral
     /// Virtuelle Blende, mit der das Objektivprofil gerechnet wird. `nil` heißt Bezugsblende.
     var aperture: Double?
+    /// Stelle im Bild (0…1), auf der die Schärfe liegt. `nil` heißt Bildmitte. Wirkt nur mit Tiefenkarte.
+    var focusX: Double?
+    var focusY: Double?
 
     static let neutral = DevelopmentSettings()
 
-    /// Alle Regler zurück auf Anfang; Filter und Blende gehören zur Aufnahme und bleiben.
-    var cleared: DevelopmentSettings { DevelopmentSettings(filter: filter, aperture: aperture) }
+    /// Alle Regler zurück auf Anfang; Filter, Blende und Schärfeebene gehören zur Aufnahme und bleiben.
+    var cleared: DevelopmentSettings {
+        DevelopmentSettings(filter: filter, aperture: aperture, focusX: focusX, focusY: focusY)
+    }
 }
 
 /// Die Regler der Dunkelkammer.

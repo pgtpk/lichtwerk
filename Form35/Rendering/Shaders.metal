@@ -187,3 +187,45 @@ fragment float4 f35Film(VertexOut in [[stage_in]], constant Uniforms &u [[buffer
 
     return float4(clamp(y, 0.0, 1.0), 1.0);
 }
+
+// Schärfentiefe aus der Tiefenkarte. Muss mit BokehUniforms in Bokeh.swift übereinstimmen.
+struct BokehUniforms {
+    float4 a;   // Schärfeebene, größter Radius (Anteil der Breite), Toleranz, Verstärkung
+    float4 b;   // Seitenverhältnis Breite/Höhe, Randbetonung, Lichterbetonung, Bildbreite in Pixeln
+};
+
+static float cocOf(float d, constant BokehUniforms &u) {
+    return clamp((abs(d - u.a.x) - u.a.z) * u.a.w, 0.0, 1.0) * u.a.y;
+}
+
+// Sammelt je Bildpunkt eine Scheibe aus der Umgebung. Eine Probe zählt nur, wenn ihr eigener Unschärfekreis
+// bis hierher reicht: Scharfes im Vordergrund läuft so nicht in den unscharfen Hintergrund aus.
+fragment float4 f35Bokeh(VertexOut in [[stage_in]], constant BokehUniforms &u [[buffer(0)]],
+                         texture2d<float> src [[texture(0)]], texture2d<float> depth [[texture(1)]],
+                         sampler smp [[sampler(0)]]) {
+    float2 uv = in.uv;
+    float3 sharp = src.sample(smp, uv, level(0.0)).rgb;
+    float c0 = cocOf(depth.sample(smp, uv).r, u);
+    float px = c0 * u.b.w;
+    if (px < 0.5) { return float4(sharp, 1.0); }
+
+    const int count = 72;
+    float lod = max(0.0, log2(px / 6.0));
+    float3 acc = pow(max(src.sample(smp, uv, level(lod)).rgb, 0.0), float3(2.2));
+    float total = 1.0;
+    for (int i = 0; i < count; i++) {
+        float r = sqrt((float(i) + 0.5) / float(count));
+        float t = float(i) * 2.39996323;
+        float2 p = uv + float2(cos(t), sin(t) * u.b.x) * r * c0;
+        float cs = cocOf(depth.sample(smp, p).r, u);
+        float w = clamp(1.0 + (cs - r * c0) / (0.3 * c0), 0.0, 1.0);
+        float3 s = pow(max(src.sample(smp, p, level(lod)).rgb, 0.0), float3(2.2));
+        float luma = dot(s, float3(0.2126, 0.7152, 0.0722));
+        w *= 1.0 + u.b.z * luma * luma * luma;
+        w *= 1.0 + u.b.y * pow(r, 6.0);
+        acc += s * w;
+        total += w;
+    }
+    float3 blurred = pow(acc / total, float3(1.0 / 2.2));
+    return float4(mix(sharp, blurred, smoothstep(0.5, 1.5, px)), 1.0);
+}

@@ -104,3 +104,14 @@ final class GazeTests: XCTestCase {
         XCTAssertEqual(filter.update(.away), .away)
     }
 }
+
+final class VisionVocabularyTests: XCTestCase {
+    /// Schreibt die Begriffe der Bilderkennung ins Protokoll, damit die Übersetzung auf echten Namen beruht.
+    func testPrintKnownIdentifiers() {
+        let identifiers = Tagger.knownIdentifiers()
+        print("F35-VOCAB-COUNT \(identifiers.count)")
+        for chunk in stride(from: 0, to: identifiers.count, by: 40) {
+            print("F35-VOCAB " + identifiers[chunk..<min(chunk + 40, identifiers.count)].joined(separator: ","))
+        }
+    }
+}

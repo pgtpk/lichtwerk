@@ -197,6 +197,11 @@ final class CameraSession: NSObject, @unchecked Sendable {
                         }
                         if let smallest { settings.maxPhotoDimensions = smallest }
                         settings.photoQualityPrioritization = .speed
+                    } else if output.isDepthDataDeliveryEnabled {
+                        // Die Tiefenkarte liegt geglättet in der Originaldatei.
+                        settings.isDepthDataDeliveryEnabled = true
+                        settings.embedsDepthDataInPhoto = true
+                        settings.isDepthDataFiltered = true
                     }
                     let id = settings.uniqueID
                     let processor = PhotoCaptureProcessor(fileExtension: useHEVC ? "heic" : "jpg", camera: position) { result in
@@ -308,6 +313,30 @@ final class CameraSession: NSObject, @unchecked Sendable {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .back ? .back : .front)
     }
 
+    /// Kamera mit Tiefenmessung: hinten das Paar aus Haupt- und Ultraweitwinkelkamera, vorn die TrueDepth-Kamera.
+    private static func depthCamera(_ position: CameraPosition) -> AVCaptureDevice? {
+        let types: [AVCaptureDevice.DeviceType] = position == .back
+            ? [.builtInDualWideCamera, .builtInDualCamera]
+            : [.builtInTrueDepthCamera]
+        for type in types {
+            if let device = AVCaptureDevice.default(type, for: .video, position: position == .back ? .back : .front) {
+                return device
+            }
+        }
+        return nil
+    }
+
+    /// Bildwinkel der Hauptkamera über die volle Sensorbreite, aus ihren 4:3-Formaten.
+    private static func wideFieldOfView(_ position: CameraPosition) -> Double? {
+        guard let device = camera(position) else { return nil }
+        let fields = device.formats.compactMap { format -> Double? in
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            guard size.height > 0, abs(Double(size.width) / Double(size.height) - 4.0 / 3.0) < 0.02 else { return nil }
+            return Double(format.videoFieldOfView)
+        }
+        return fields.max()
+    }
+
     private func configure(_ setup: CameraSetup) throws -> CameraCapabilities {
         if let capabilities, capabilities.setup == setup { return capabilities }
 
@@ -316,7 +345,10 @@ final class CameraSession: NSObject, @unchecked Sendable {
         capabilities = nil
         gazeTracker.setEnabled(false)
 
-        guard let primary = Self.camera(setup.position) else { throw CameraError.noCamera }
+        // Tiefe gibt es nur mit einer Kamera; bei gleichzeitiger Aufnahme entfällt sie.
+        let depthDevice = setup.depth && !setup.dual ? Self.depthCamera(setup.position) : nil
+        guard let primary = depthDevice ?? Self.camera(setup.position) else { throw CameraError.noCamera }
+        var depthActive = false
         let newSession: AVCaptureSession = setup.dual ? AVCaptureMultiCamSession() : AVCaptureSession()
         let photo = AVCapturePhotoOutput()
         let video = AVCaptureVideoDataOutput()
@@ -375,6 +407,10 @@ final class CameraSession: NSObject, @unchecked Sendable {
                 newSession.addInput(input)
                 newSession.addOutput(photo)
                 if renderer != nil, newSession.canAddOutput(video) { newSession.addOutput(video) }
+                if depthDevice != nil, photo.isDepthDataDeliverySupported {
+                    photo.isDepthDataDeliveryEnabled = true
+                    depthActive = true
+                }
             }
         } catch {
             newSession.commitConfiguration()
@@ -391,7 +427,12 @@ final class CameraSession: NSObject, @unchecked Sendable {
                 connection.isVideoMirrored = setup.position == .front
             }
         }
-        Self.useLargestPhotoDimensions(photo, device: primary)
+        // Mit Tiefenkarte bleibt es bei der Fotogröße, die die Kamera dafür vorsieht.
+        if depthActive {
+            photo.maxPhotoQualityPrioritization = .quality
+        } else {
+            Self.useLargestPhotoDimensions(photo, device: primary)
+        }
         gazeTracker.setEnabled(setup.position == .front)
         if let secondaryPhoto, let secondary { Self.useLargestPhotoDimensions(secondaryPhoto, device: secondary) }
         let controlsAdded = addCameraControls(to: newSession)
@@ -402,6 +443,22 @@ final class CameraSession: NSObject, @unchecked Sendable {
             throw CameraError.dualUnavailable
         }
 
+        // Das Kamerapaar beginnt beim Ultraweitwinkel. Ab dem Umschaltpunkt liefert die Hauptkamera das Bild
+        // und die zweite Kamera nur noch die Tiefe.
+        var baseFocal = CameraCapabilities.equivalentFocalLength(
+            horizontalFieldOfViewDegrees: Double(primary.activeFormat.videoFieldOfView)
+        )
+        if depthActive, primary.isVirtualDevice,
+           let factor = primary.virtualDeviceSwitchOverVideoZoomFactors.first?.doubleValue {
+            let zoom = min(max(CGFloat(factor), primary.minAvailableVideoZoomFactor), primary.maxAvailableVideoZoomFactor)
+            if (try? primary.lockForConfiguration()) != nil {
+                primary.videoZoomFactor = zoom
+                primary.unlockForConfiguration()
+            }
+            baseFocal = Self.wideFieldOfView(setup.position)
+                .map { CameraCapabilities.equivalentFocalLength(horizontalFieldOfViewDegrees: $0) } ?? baseFocal * Double(zoom)
+        }
+
         let format = primary.activeFormat
         let dimensions = photo.maxPhotoDimensions
         let minDuration = format.minExposureDuration.seconds
@@ -410,7 +467,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
         let result = CameraCapabilities(
             deviceName: primary.localizedName,
             setup: setup,
-            baseFocalLength: CameraCapabilities.equivalentFocalLength(horizontalFieldOfViewDegrees: Double(format.videoFieldOfView)),
+            baseFocalLength: baseFocal,
             maxPhotoWidth: Int(dimensions.width),
             maxPhotoHeight: Int(dimensions.height),
             isoRange: format.minISO...max(format.minISO, format.maxISO),
@@ -424,7 +481,9 @@ final class CameraSession: NSObject, @unchecked Sendable {
             supportsDualCapture: AVCaptureMultiCamSession.isMultiCamSupported,
             secondaryBaseFocalLength: secondary.map {
                 CameraCapabilities.equivalentFocalLength(horizontalFieldOfViewDegrees: Double($0.activeFormat.videoFieldOfView))
-            }
+            },
+            supportsDepth: Self.depthCamera(setup.position) != nil,
+            capturesDepth: depthActive
         )
         session = newSession
         photoOutput = photo
@@ -545,7 +604,8 @@ private final class PhotoCaptureProcessor: NSObject, AVCapturePhotoCaptureDelega
             iso: iso,
             exposureTime: exposureTime,
             fileExtension: fileExtension,
-            camera: camera
+            camera: camera,
+            hasDepth: photo.depthData != nil
         ))
     }
 

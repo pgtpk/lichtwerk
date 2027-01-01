@@ -13,6 +13,9 @@ struct CameraSetup: Equatable, Sendable {
     var position = CameraPosition.back
     /// Beide Kameras lösen gleichzeitig aus. Der Sucher zeigt weiter die Kamera aus `position`.
     var dual = false
+    /// Mit jedem Foto eine Tiefenkarte aufnehmen, aus der die Entwicklung die Schärfentiefe rechnet.
+    /// Nicht zusammen mit `dual`.
+    var depth = false
 }
 
 /// Was die aktive Kamera im aktiven Format tatsächlich kann. Wird zur Laufzeit am Gerät abgefragt, nie angenommen.
@@ -38,6 +41,10 @@ struct CameraCapabilities: Equatable, Sendable {
     var supportsDualCapture = false
     /// Brennweite der zweiten Kamera bei gleichzeitiger Aufnahme.
     var secondaryBaseFocalLength: Double?
+    /// Ob das Gerät an dieser Seite eine Kamera mit Tiefenmessung hat.
+    var supportsDepth = false
+    /// Ob die laufende Session mit jedem Foto eine Tiefenkarte liefert.
+    var capturesDepth = false
 
     /// Abmessungen im Hochformat.
     var portraitPixelWidth: Int { min(maxPhotoWidth, maxPhotoHeight) }
@@ -115,6 +122,8 @@ struct CapturedPhoto: Sendable {
     let exposureTime: Double?
     let fileExtension: String
     var camera = CameraPosition.back
+    /// Ob die Datei eine Tiefenkarte enthält.
+    var hasDepth = false
 }
 
 /// Helligkeitsstufen des Dauerlichts.

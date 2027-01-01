@@ -15,6 +15,7 @@ final class FilmRenderer: @unchecked Sendable {
     private let highlightPipeline: MTLRenderPipelineState
     private let previewPipeline: MTLRenderPipelineState
     private let stillPipeline: MTLRenderPipelineState
+    private let bokehPipeline: MTLRenderPipelineState
     private let sampler: MTLSamplerState
     private var textureCache: CVMetalTextureCache?
 
@@ -38,7 +39,8 @@ final class FilmRenderer: @unchecked Sendable {
               let library = try? device.makeDefaultLibrary(bundle: bundle),
               let vertex = library.makeFunction(name: "f35Vertex"),
               let highlights = library.makeFunction(name: "f35Highlights"),
-              let film = library.makeFunction(name: "f35Film")
+              let film = library.makeFunction(name: "f35Film"),
+              let bokeh = library.makeFunction(name: "f35Bokeh")
         else { return nil }
 
         func pipeline(_ fragment: MTLFunction, _ format: MTLPixelFormat) -> MTLRenderPipelineState? {
@@ -58,6 +60,7 @@ final class FilmRenderer: @unchecked Sendable {
         guard let highlightPipeline = pipeline(highlights, .rgba8Unorm),
               let previewPipeline = pipeline(film, .bgra8Unorm),
               let stillPipeline = pipeline(film, .rgba8Unorm),
+              let bokehPipeline = pipeline(bokeh, .rgba8Unorm),
               let sampler = device.makeSamplerState(descriptor: samplerDescriptor)
         else { return nil }
 
@@ -66,6 +69,7 @@ final class FilmRenderer: @unchecked Sendable {
         self.highlightPipeline = highlightPipeline
         self.previewPipeline = previewPipeline
         self.stillPipeline = stillPipeline
+        self.bokehPipeline = bokehPipeline
         self.sampler = sampler
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
     }
@@ -199,6 +203,56 @@ final class FilmRenderer: @unchecked Sendable {
             space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
+    }
+
+    // MARK: - Schärfentiefe
+
+    /// Die Tiefenkarte als Textur. Sie ist grob; beim Abtasten wird zwischen ihren Punkten gemittelt.
+    func makeDepthTexture(_ map: DepthMap) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: map.width, height: map.height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        map.normalizedBytes().withUnsafeBytes { bytes in
+            if let base = bytes.baseAddress {
+                texture.replace(region: MTLRegionMake2D(0, 0, map.width, map.height), mipmapLevel: 0, withBytes: base, bytesPerRow: map.width)
+            }
+        }
+        return texture
+    }
+
+    /// Rechnet die Schärfentiefe in eine neue Quelle gleicher Größe. Die Filmsimulation läuft danach darüber,
+    /// so wie das Licht erst durch das Objektiv und dann auf den Film fällt.
+    func bokeh(source: MTLTexture, depth: MTLTexture, uniforms: BokehUniforms) -> MTLTexture? {
+        guard let target = makeTexture(width: source.width, height: source.height, format: .rgba8Unorm, mipmapped: true),
+              let commandBuffer = commandQueue.makeCommandBuffer()
+        else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        var parameters = uniforms
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setRenderPipelineState(bokehPipeline)
+        encoder.setFragmentBytes(&parameters, length: MemoryLayout<BokehUniforms>.stride, index: 0)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.setFragmentTexture(depth, index: 1)
+        encoder.setFragmentSamplerState(sampler, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        if let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: target)
+            blit.endEncoding()
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        return commandBuffer.status == .completed ? target : nil
+    }
+
+    /// Liest eine Textur als Bytes (RGBA), für Prüfungen.
+    func bytes(of texture: MTLTexture) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+        texture.getBytes(&bytes, bytesPerRow: texture.width * 4, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+        return bytes
     }
 
     // MARK: - Gemeinsamer Ablauf
