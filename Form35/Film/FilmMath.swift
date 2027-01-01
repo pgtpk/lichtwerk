@@ -23,6 +23,7 @@ struct RenderUniforms {
     var matrix0 = SIMD4<Float>(1, 0, 0, 0)
     var matrix1 = SIMD4<Float>(0, 1, 0, 0)
     var matrix2 = SIMD4<Float>(0, 0, 1, 0)
+    var lens2 = SIMD4<Float>(0, 0, 1, 0)     // Wirbel, Streulicht, Weite des Scheins, Form des Randabfalls
 }
 
 /// Wie die Ausgabe auf Quelle und Rahmen abgebildet wird.
@@ -107,6 +108,10 @@ enum FilmMath {
             Float(max(0, lens.vignetting + settings.vignette))
         )
 
+        u.lens2 = SIMD4(
+            Float(lens.swirl ?? 0), Float(lens.veil ?? 0), Float(max(lens.glowRadius ?? 1, 0.2)),
+            Float(min(max(lens.falloff ?? 0, 0), 1))
+        )
         let gain = lens.contrast * (1 + 0.12 * settings.grade) * (1 + film.pushResponse * settings.push)
         u.contrast = triple(film.contrast.map { $0 * gain }, film.isMonochrome ? 1 : 0)
         u.offset = triple(film.channelOffset, film.saturation * settings.saturation)

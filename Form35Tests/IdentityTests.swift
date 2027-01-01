@@ -5,7 +5,7 @@ final class LensNamingTests: XCTestCase {
     /// Die Brennweite wählt der Leuchtrahmen. Ein Objektiv trägt deshalb keine Zahl im Namen und beschreibt seinen Charakter.
     func testLensesAreNamedByCharacterNotFocalLength() {
         let lenses = ProfileLibrary.load().lenses
-        XCTAssertEqual(lenses.count, 6)
+        XCTAssertEqual(lenses.count, 7)
         for lens in lenses {
             XCTAssertNil(lens.name.rangeOfCharacter(from: .decimalDigits), lens.name)
             XCTAssertFalse((lens.character ?? "").isEmpty, lens.name)
@@ -15,8 +15,56 @@ final class LensNamingTests: XCTestCase {
 
     func testOlderShotsStillFindTheirLens() {
         let profiles = ProfileLibrary.load()
-        for id in ["classic50", "luminous50", "reportage35", "vintage50", "portrait90", "neutral"] {
+        for id in ["classic50", "luminous50", "reportage35", "vintage50", "portrait90", "swirl58", "neutral"] {
             XCTAssertEqual(profiles.lens(id).id, id)
+        }
+    }
+}
+
+final class LensCharacterTests: XCTestCase {
+    private let profiles = ProfileLibrary.load()
+    private let view = RenderView.still(outputSize: CGSize(width: 400, height: 600), sourceWidth: 400)
+
+    private func uniforms(_ id: String, aperture: Double? = nil) -> RenderUniforms {
+        FilmMath.uniforms(
+            film: profiles.film("mono400"), lens: profiles.lens(id),
+            settings: DevelopmentSettings(aperture: aperture), seed: 1, view: view
+        )
+    }
+
+    /// Jedes Objektiv hat ein Merkmal, in dem es alle anderen übertrifft.
+    func testEachLensLeadsInItsOwnTrait() {
+        let ids = ["classic50", "luminous50", "reportage35", "vintage50", "portrait90", "swirl58"]
+        func leader(_ value: (RenderUniforms) -> Float) -> String {
+            ids.max { value(uniforms($0)) < value(uniforms($1)) } ?? ""
+        }
+        XCTAssertEqual(leader { $0.misc.y }, "luminous50", "stärkster Schein um Lichter")
+        XCTAssertEqual(leader { $0.misc.z }, "reportage35", "höchster Mikrokontrast")
+        XCTAssertEqual(leader { $0.lens2.y }, "vintage50", "meistes Streulicht")
+        XCTAssertEqual(leader { $0.lens2.z }, "portrait90", "weitester Schein")
+        XCTAssertEqual(leader { $0.lens2.x }, "swirl58", "stärkster Wirbel")
+        XCTAssertEqual(leader { -$0.lens.x }, "reportage35", "tonnenförmige Verzeichnung")
+    }
+
+    func testNeutralLensAddsNothing() {
+        let neutral = uniforms("neutral")
+        XCTAssertEqual(neutral.lens, SIMD4<Float>(0, 0, 0, 0))
+        XCTAssertEqual(neutral.lens2, SIMD4<Float>(0, 0, 1, 0))
+    }
+
+    func testStoppingDownCalmsTheSwirlButLeavesSomeVeil() {
+        let open = uniforms("swirl58", aperture: 2)
+        let closed = uniforms("swirl58", aperture: 11)
+        XCTAssertLessThan(closed.lens2.x, open.lens2.x * 0.2)
+        let veilOpen = uniforms("vintage50", aperture: 2).lens2.y
+        let veilClosed = uniforms("vintage50", aperture: 11).lens2.y
+        XCTAssertLessThan(veilClosed, veilOpen)
+        XCTAssertGreaterThan(veilClosed, veilOpen * 0.45)
+    }
+
+    func testEveryLensNamesItsModel() {
+        for lens in profiles.lenses {
+            XCTAssertFalse((lens.origin ?? "").isEmpty, lens.name)
         }
     }
 }

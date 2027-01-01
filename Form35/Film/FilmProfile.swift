@@ -78,6 +78,16 @@ struct LensProfile: Codable, Hashable, Identifiable, Sendable {
     var transmission: [Double]
     /// Kurze Beschreibung des Charakters. Die Brennweite wählt der Leuchtrahmen, nicht das Objektiv.
     var character: String? = nil
+    /// Das Vorbild: welche Bauart und Zeit hinter dem Charakter steht.
+    var origin: String? = nil
+    /// Der Rand dreht sich um die Bildmitte, wie bei einem gewölbten Bildfeld. Winkel in der Ecke, im Bogenmaß.
+    var swirl: Double? = nil
+    /// Streulicht im Glas: hebt die Schatten um einen Anteil der mittleren Helligkeit des Bilds.
+    var veil: Double? = nil
+    /// Weite des Scheins um Lichter, bezogen auf den üblichen Radius. Klein heißt eng und kräftig, groß weich.
+    var glowRadius: Double? = nil
+    /// Form des Randabfalls: 0 fällt gleichmäßig zum Rand, 1 bleibt lange hell und bricht erst in den Ecken ein.
+    var falloff: Double? = nil
 
     static let neutral = LensProfile(
         id: "neutral", name: "NEUTRAL", focalLength: 0, contrast: 1, microcontrast: 0, vignetting: 0,
@@ -105,6 +115,9 @@ extension LensProfile {
         lens.bloom *= character
         lens.edgeSoftness *= character
         lens.chromaticAberration *= character
+        lens.swirl = (swirl ?? 0) * character
+        // Streulicht bleibt zur Hälfte auch abgeblendet: Es sitzt im Glas, nicht in der Öffnung.
+        lens.veil = (veil ?? 0) * (0.5 + 0.5 * min(character, 1))
         lens.microcontrast += 0.14 * sharpening - diffraction
         return lens
     }

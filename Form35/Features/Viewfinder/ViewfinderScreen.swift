@@ -126,7 +126,7 @@ struct ViewfinderScreen: View {
                     .opacity(secondaryVisible ? 1 : 0)
                     .allowsHitTesting(false)
 
-                LensFlash(name: app.library.lens.name, character: app.library.lens.character, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
+                LensFlash(name: app.library.lens.name, character: app.library.lens.character, origin: app.library.lens.origin, index: lensIndex, count: app.library.profiles.lenses.count, trigger: lensFlash)
                     .frame(width: viewport.width, height: viewport.height)
                     .offset(y: viewport.minY)
                     .allowsHitTesting(false)
@@ -631,6 +631,7 @@ struct ViewfinderScreen: View {
 private struct LensFlash: View {
     let name: String
     let character: String?
+    let origin: String?
     let index: Int
     let count: Int
     let trigger: Int
@@ -645,7 +646,14 @@ private struct LensFlash: View {
             if let character {
                 Text(character)
                     .font(Typography.label)
-                    .foregroundStyle(Palette.ivory.opacity(0.7))
+                    .foregroundStyle(Palette.ivory.opacity(0.85))
+            }
+            if let origin {
+                Text(origin)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(Palette.ivory.opacity(0.55))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 230)
             }
             HStack(spacing: 6) {
                 ForEach(0..<max(count, 1), id: \.self) { dot in
@@ -664,7 +672,7 @@ private struct LensFlash: View {
         .task(id: trigger) {
             guard trigger > 0 else { return }
             withAnimation(Motion.quick) { visible = true }
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(2.4))
             withAnimation(Motion.fade) { visible = false }
         }
         .accessibilityHidden(true)

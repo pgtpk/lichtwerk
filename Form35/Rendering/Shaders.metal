@@ -22,6 +22,7 @@ struct Uniforms {
     float4 matrix0;
     float4 matrix1;
     float4 matrix2;
+    float4 lens2;
 };
 
 struct VertexOut {
@@ -42,7 +43,8 @@ static float2 toSource(float2 f, constant Uniforms &u) {
     return u.srcRect.xy + (f * u.frame.zw + u.frame.xy) * u.srcRect.zw;
 }
 
-// 06 Objektiv: Verzeichnung, Farbsaum und Randunschärfe, bezogen auf die Rahmenmitte. Ergebnis linear.
+// 06 Objektiv: Verzeichnung, Farbsaum, Randunschärfe und Wirbel, bezogen auf die Rahmenmitte. Ergebnis linear.
+// Der Wirbel dreht den Rand um die Mitte: fünf Proben auf einem kurzen Kreisbogen, dessen Länge zum Rand wächst.
 static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u, float2 uv, thread float &r2) {
     float2 c = (uv - u.frame.xy) / u.frame.zw - 0.5;
     float aspect = u.size.w;
@@ -51,11 +53,21 @@ static float3 lensSample(texture2d<float> src, sampler smp, constant Uniforms &u
     float lod = u.lens.z * r2 * 2.5;
     float k = 1.0 + u.lens.x * r2;
     float ca = u.lens.y * r2;
-    float3 s;
-    s.r = src.sample(smp, toSource(c * (k + ca) + 0.5, u), level(lod)).r;
-    s.g = src.sample(smp, toSource(c * k + 0.5, u), level(lod)).g;
-    s.b = src.sample(smp, toSource(c * (k - ca) + 0.5, u), level(lod)).b;
-    return pow(max(s, 0.0), float3(2.2));
+    int taps = u.lens2.x > 0.0005 ? 5 : 1;
+    float3 acc = float3(0.0);
+    for (int i = 0; i < taps; i++) {
+        float angle = taps == 1 ? 0.0 : (float(i) / float(taps - 1) - 0.5) * u.lens2.x * r2;
+        float cs = cos(angle);
+        float sn = sin(angle);
+        float2 p = float2(c.x, c.y * aspect);
+        float2 d = float2(p.x * cs - p.y * sn, (p.x * sn + p.y * cs) / aspect);
+        float3 s;
+        s.r = src.sample(smp, toSource(d * (k + ca) + 0.5, u), level(lod)).r;
+        s.g = src.sample(smp, toSource(d * k + 0.5, u), level(lod)).g;
+        s.b = src.sample(smp, toSource(d * (k - ca) + 0.5, u), level(lod)).b;
+        acc += pow(max(s, 0.0), float3(2.2));
+    }
+    return acc / float(taps);
 }
 
 // Lichterauszug für Bloom und Halation, als Wurzel gespeichert.
@@ -148,8 +160,11 @@ fragment float4 f35Film(VertexOut in [[stage_in]], constant Uniforms &u [[buffer
     if (u.view.w > 0.5) {
         y = pow(clamp(lin, 0.0, 1.0), float3(1.0 / 2.2));
     } else {
-        lin *= max(1.0 - u.lens.w * r2 * 0.8, 0.05);                                   // Vignette
-        lin += glow(hi, smp, u, in.uv, 0.012) * u.misc.y;                               // 07 Bloom
+        // Streulicht im Glas: ein Schleier in der mittleren Farbe des Bilds, der die Schatten hebt
+        float3 scene = pow(max(src.sample(smp, toSource(float2(0.5), u), level(20.0)).rgb, 0.0), float3(2.2));
+        lin += scene * u.wbExp.a * u.wbExp.rgb * u.lens2.y;
+        lin *= max(1.0 - u.lens.w * mix(r2, r2 * r2, u.lens2.w) * 0.8, 0.05);          // Vignette
+        lin += glow(hi, smp, u, in.uv, 0.012 * u.lens2.z) * u.misc.y;                   // 07 Bloom
         lin += u.halation.rgb * dot(glow(hi, smp, u, in.uv, u.misc.x), float3(0.6, 0.3, 0.1)) * u.halation.a; // 08 Halation
 
         // 09 Spektrale Näherung

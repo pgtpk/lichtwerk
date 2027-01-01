@@ -5,96 +5,145 @@
       "id": "classic50",
       "name": "CLASSIC",
       "character": "ausgewogen, sanfter Randabfall",
+      "origin": "Normalobjektiv der Sechziger, sechs Linsen in symmetrischer Bauweise",
       "focalLength": 50,
-      "contrast": 0.95,
+      "contrast": 0.96,
       "microcontrast": 0.15,
       "vignetting": 0.35,
-      "bloom": 0.25,
+      "bloom": 0.22,
       "distortion": 0.004,
       "chromaticAberration": 0.0008,
       "edgeSoftness": 0.35,
       "transmission": [
-        1.01,
+        1.012,
         1,
-        0.985
-      ]
+        0.982
+      ],
+      "swirl": 0,
+      "veil": 0.01,
+      "glowRadius": 1,
+      "falloff": 0.2
     },
     {
       "id": "luminous50",
       "name": "LUMINOUS",
-      "character": "weich, überstrahlt, dunkle Ränder",
+      "character": "Lichter glühen, Ränder versinken",
+      "origin": "Lichtriese für die Nacht, bei offener Blende weich und überstrahlt",
       "focalLength": 50,
-      "contrast": 0.88,
-      "microcontrast": 0.05,
-      "vignetting": 0.55,
-      "bloom": 0.6,
+      "contrast": 0.84,
+      "microcontrast": 0.0,
+      "vignetting": 0.85,
+      "bloom": 0.95,
       "distortion": 0.006,
-      "chromaticAberration": 0.0012,
-      "edgeSoftness": 0.6,
+      "chromaticAberration": 0.0016,
+      "edgeSoftness": 0.85,
       "transmission": [
-        1.015,
+        1.02,
         1,
-        0.975
-      ]
+        0.965
+      ],
+      "swirl": 0.02,
+      "veil": 0.025,
+      "glowRadius": 0.7,
+      "falloff": 0.6
     },
     {
       "id": "reportage35",
       "name": "REPORTAGE",
-      "character": "kontrastreich und klar",
+      "character": "hart, klar, scharf bis in die Ecken",
+      "origin": "modernes Weitwinkel mit asphärischen Flächen, gebaut für die Straße",
       "focalLength": 35,
-      "contrast": 1.05,
-      "microcontrast": 0.3,
-      "vignetting": 0.45,
-      "bloom": 0.1,
-      "distortion": -0.012,
-      "chromaticAberration": 0.0006,
-      "edgeSoftness": 0.25,
+      "contrast": 1.12,
+      "microcontrast": 0.42,
+      "vignetting": 0.5,
+      "bloom": 0.04,
+      "distortion": -0.018,
+      "chromaticAberration": 0.0004,
+      "edgeSoftness": 0.12,
       "transmission": [
+        0.995,
         1,
-        1,
-        1
-      ]
+        1.008
+      ],
+      "swirl": 0,
+      "veil": 0,
+      "glowRadius": 1,
+      "falloff": 1.0
     },
     {
       "id": "vintage50",
       "name": "VINTAGE",
-      "character": "weich, kühl, wenig Kontrast",
+      "character": "flau und warm, Schleier im Gegenlicht",
+      "origin": "dreilinsiges Objektiv der Dreißiger, unvergütet, das Glas vergilbt",
       "focalLength": 50,
-      "contrast": 0.85,
-      "microcontrast": 0.2,
-      "vignetting": 0.5,
-      "bloom": 0.35,
-      "distortion": 0.002,
-      "chromaticAberration": 0.001,
-      "edgeSoftness": 0.5,
+      "contrast": 0.8,
+      "microcontrast": 0.08,
+      "vignetting": 0.6,
+      "bloom": 0.4,
+      "distortion": 0.01,
+      "chromaticAberration": 0.0028,
+      "edgeSoftness": 0.7,
       "transmission": [
-        0.99,
+        1.04,
         1,
-        1.012
-      ]
+        0.93
+      ],
+      "swirl": 0,
+      "veil": 0.075,
+      "glowRadius": 1.6,
+      "falloff": 0.1
     },
     {
       "id": "portrait90",
       "name": "PORTRAIT",
-      "character": "glatt, gleichmäßig bis zum Rand",
+      "character": "scharfer Kern, weicher Schein",
+      "origin": "Weichzeichner für das Porträt: Öffnungsfehler legt einen Schleier um die Lichter",
       "focalLength": 90,
-      "contrast": 0.95,
-      "microcontrast": 0.1,
-      "vignetting": 0.2,
-      "bloom": 0.3,
-      "distortion": 0.003,
-      "chromaticAberration": 0.0004,
-      "edgeSoftness": 0.15,
+      "contrast": 0.92,
+      "microcontrast": -0.06,
+      "vignetting": 0.12,
+      "bloom": 0.7,
+      "distortion": 0.002,
+      "chromaticAberration": 0.0003,
+      "edgeSoftness": 0.1,
       "transmission": [
-        1.008,
+        1.018,
+        1,
+        0.978
+      ],
+      "swirl": 0,
+      "veil": 0.012,
+      "glowRadius": 2.4,
+      "falloff": 0
+    },
+    {
+      "id": "swirl58",
+      "name": "SWIRL",
+      "character": "scharfe Mitte, wirbelnde Ränder",
+      "origin": "Porträtobjektiv nach der Rechnung von 1840: gewölbtes Bildfeld, der Rand dreht sich um die Mitte",
+      "focalLength": 58,
+      "contrast": 0.98,
+      "microcontrast": 0.2,
+      "vignetting": 0.7,
+      "bloom": 0.3,
+      "distortion": 0.008,
+      "chromaticAberration": 0.0014,
+      "edgeSoftness": 1.0,
+      "transmission": [
+        1.01,
         1,
         0.99
-      ]
+      ],
+      "swirl": 0.11,
+      "veil": 0.02,
+      "glowRadius": 1,
+      "falloff": 0.3
     },
     {
       "id": "neutral",
       "name": "NEUTRAL",
       "character": "ohne eigenen Charakter",
+      "origin": "rechnerisch ideal, zum Vergleich",
       "focalLength": 0,
       "contrast": 1,
       "microcontrast": 0,
@@ -107,7 +156,11 @@
         1,
         1,
         1
-      ]
+      ],
+      "swirl": 0,
+      "veil": 0,
+      "glowRadius": 1,
+      "falloff": 0
     }
   ]
 }

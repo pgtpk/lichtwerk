@@ -7,7 +7,7 @@ final class FilmProfileTests: XCTestCase {
     func testBundledProfilesLoad() {
         XCTAssertNil(library.loadError)
         XCTAssertEqual(library.films.count, 12)
-        XCTAssertEqual(library.lenses.count, 6)
+        XCTAssertEqual(library.lenses.count, 7)
         XCTAssertEqual(library.films.filter(\.isMonochrome).count, 6)
         XCTAssertEqual(Set(library.films.map(\.id)).count, 12)
         XCTAssertEqual(Set(library.lenses.map(\.id)).count, 6)
@@ -116,7 +116,7 @@ final class FilmMathTests: XCTestCase {
     }
 
     func testUniformLayoutMatchesShader() {
-        XCTAssertEqual(MemoryLayout<RenderUniforms>.stride, 19 * 16)
+        XCTAssertEqual(MemoryLayout<RenderUniforms>.stride, 20 * 16)
         XCTAssertEqual(MemoryLayout<RenderUniforms>.alignment, 16)
     }
 
