@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **122 von 122 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **128 von 128 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -44,15 +44,35 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 
 **Nicht gebaut:** Wetter und Temperatur (WeatherKit) und das Sperrbildschirm-Widget. Beide brauchen Einrichtung im Entwickler-Account und zusätzliche Targets.
 
-## Archiv: Kontaktbogen
+## Archiv: Übersicht
 
 | Funktion | Anmerkung |
 |---|---|
-| **Kontaktbogen** | Ersetzt die Kachelansicht. Die Aufnahmen liegen als Filmstreifen untereinander, je sechs Bilder im vollen Format 2:3, mit Perforation, Filmname, Datum und Bildnummern am Rand. Ein neuer Streifen beginnt mit jedem Tag und jedem Filmwechsel; die jüngste Gruppe steht oben |
-| Favoriten | rot eingekreist, wie mit dem Fettstift |
-| Übergang | Ein Tipp auf ein Bild lässt es aus dem Bogen herauswachsen. In der Einzelansicht führen zwei zusammengezogene Finger oder der Pfeil zurück; der Bogen steht dann an der Stelle des Bilds |
-| **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Gewählte Bilder tragen ein rotes Häkchen. Unten: teilen oder sichern über das Share Sheet von iOS (HEIF oder JPEG, alle gemeinsam) und löschen mit Rückfrage |
-| Kontaktbogen-Export | wie bisher als JPEG oder PDF |
+| **Übersicht** | Ersetzt Kachelansicht und Filmstreifen. Ein reines Raster im vollen Format 2:3, nur nach Zeit geordnet, die jüngste Aufnahme oben. Über alles hinweg gliedern Monate, in einem Monat Tage; die Überschrift nennt Zeitraum und Zahl |
+| **Dichte** | Ein, zwei, vier oder sechs Bilder je Reihe. Zwei Finger auseinander zeigt weniger Bilder größer, zusammen mehr kleiner; das Rastersymbol oben schaltet ebenfalls durch. Die Wahl bleibt erhalten |
+| **Zeitfilter** | Links oben steht der Zeitraum. Seitlich darüber wischen geht durch die Monate mit Aufnahmen, eine Skala zeigt dabei die Nachbarn; fest drücken kehrt zu „Alles" zurück. Dieselbe Geste wie bei den Werten im Sucher. Das Blättern im Einzelbild folgt dem Zeitraum |
+| **Favoriten** | tragen eine rote Ecke oben rechts. Jede als Favorit markierte Aufnahme wird entwickelt in die Fotos-App gesichert, einmal je Aufnahme. Bereits vorhandene Favoriten folgen beim Öffnen des Archivs |
+| **Ladezeit** | Entwickelte Miniaturen liegen auf der Platte und stehen beim nächsten Öffnen sofort. Nur beim ersten Mal, und nach jeder Änderung an Entwicklung oder Profilen, rechnet die App neu |
+| Übergang | Die Übersicht bleibt unter dem Einzelbild stehen. Öffnen und Schließen ist ein Überblenden mit leichtem Zoom; zusammenziehen schließt schon während der Geste |
+| **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Unten: teilen oder sichern (HEIF, JPEG), Kontaktbogen der Auswahl als JPEG oder PDF, löschen mit Rückfrage |
+
+**Berechtigung:** `NSPhotoLibraryAddUsageDescription` (Fotos, nur hinzufügen). iOS fragt beim ersten Favoriten. Lesen oder löschen kann die App in Fotos nichts: Wer ein Herz wieder entfernt, behält das Bild dort.
+
+## Objektive
+
+Sieben Charaktere, jeder mit einem Merkmal, in dem er alle anderen übertrifft (ein Test prüft das). Die Vorbilder sind Bauarten, keine Marken.
+
+| Objektiv | Vorbild | Woran man es erkennt |
+|---|---|---|
+| CLASSIC | Normalobjektiv der Sechziger, symmetrisch gebaut | ausgewogen, sanfter Randabfall |
+| LUMINOUS | Lichtriese für die Nacht | Lichter glühen eng und kräftig, Ränder versinken, Ecken weich |
+| REPORTAGE | modernes Weitwinkel mit asphärischen Flächen | höchster Kontrast und Mikrokontrast, tonnenförmige Verzeichnung, erst die Ecken dunkeln ab |
+| VINTAGE | unvergütetes Dreilinser der Dreißiger | Streulicht hebt die Schatten, warm vergilbt, Farbsäume am Rand |
+| PORTRAIT | Weichzeichner | scharfer Kern, weiter weicher Schein um Lichter, kaum Randabfall |
+| SWIRL | Porträtobjektiv nach der Rechnung von 1840 | scharfe Mitte, der Rand dreht sich um die Bildmitte |
+| NEUTRAL | rechnerisch ideal | nichts |
+
+Neu im Shader: Wirbel (Drehung des Rands um die Mitte), Streulicht (Schleier in der mittleren Farbe des Bilds), Weite des Scheins, Form des Randabfalls. Abgeblendet beruhigt sich alles; das Streulicht bleibt zur Hälfte.
 
 ## Darkroom: Werkbank
 
@@ -84,7 +104,7 @@ Werkzeuge als Kapseln wie in der Leiste, das gewählte rot. Der Wert steht groß
 | **Erkannte Motive** | Die Bilderkennung von iOS (Vision) ordnet jede Aufnahme im Hintergrund bis zu fünf Begriffen zu, nur bei hoher Sicherheit. Alles geschieht auf dem Gerät. Rund 430 häufige Begriffe tragen deutsche Namen; seltene bleiben englisch stehen |
 | **Abgeleitete Tags** | Aus den Daten der Aufnahme, immer richtig: Schwarz-Weiß oder Farbe, Film, Objektiv, Brennweite, Selfie, Langzeit, Tiefe, Ort, goldene oder blaue Stunde |
 | **Eigene Tags** | In den Aufnahmedaten (im Archiv nach oben wischen): Plus fügt hinzu, ein Tipp auf einen erkannten oder eigenen Tag entfernt ihn |
-| **Suche** | Lupe auf dem Kontaktbogen. Jedes Wort der Eingabe muss in einem Tag der Aufnahme vorkommen; passende Tags des Archivs erscheinen als Vorschlag. Das Blättern in der Einzelansicht folgt der Suche, wie bei den Favoriten |
+| **Suche** | Lupe in der Übersicht. Jedes Wort der Eingabe muss in einem Tag der Aufnahme vorkommen; passende Tags des Archivs erscheinen als Vorschlag. Das Blättern in der Einzelansicht folgt der Suche, wie bei den Favoriten |
 
 **Ungeprüft am Gerät:** die Qualität der Erkennung an echten Fotos. Geprüft ist, dass alle übersetzten Begriffe zum Wortschatz der Bilderkennung gehören.
 
@@ -105,6 +125,7 @@ Werkzeuge als Kapseln wie in der Leiste, das gewählte rot. Der Wert steht groß
 ## Was sich gegenüber der Vorgabe geändert hat
 
 - **Keine Modi Digital, Analog, Purist.** Es gibt eine fortlaufende Zählung; jede Aufnahme ist sofort im Archiv. Unentwickelte Rollen aus früheren Builds werden beim Start sichtbar gemacht.
+- **Leiste.** Der gewählte Bereich steht ausgeschrieben auf Rot, die anderen sind kleine Formen. Tippen oder seitlich über die Leiste wischen wechselt. Der Pfeil für das Filmmenü erscheint nur in der Kamera.
 - **Kein eigener Bereich Films.** Filme liegen im Menü rechts, das ein Pfeil in der Leiste öffnet und derselbe Pfeil wieder schließt. Das Menü hat keinen Titel, keine Abschnittsnamen und keine ISO-Spalte: Der Filmname nennt die Empfindlichkeit, der Tonwertkeil zeigt Schwarz-Weiß oder Farbe. Objektive wechselt der Wisch im Sucher.
 - **Brennweite und Objektiv sind getrennt.** Die Brennweite (28 bis 90) bestimmt den Ausschnitt, das Objektiv nur den Charakter der Abbildung. Objektive tragen deshalb keine Zahl im Namen.
 - **Favoriten im Archiv.** Ist der Favoritenfilter gesetzt, blättert auch die Einzelansicht nur durch Favoriten.
@@ -151,7 +172,11 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 24. Fester Druck auf Zeit und ISO: Wechselt die Farbe zwischen Rot und Orange, und hält die Kamera den gesetzten Wert? Regelt bei ISO von Hand die Zeit nach?
 25. Licht: Dimmt der Wisch in zehn spürbaren Stufen?
 26. Serie: Nimmt der gehaltene Auslöser fortlaufend auf, und wie schnell?
-27. Kontaktbogen: Blättern flüssig auch bei vielen Aufnahmen? Führt das Zusammenziehen in der Einzelansicht zurück?
+27. Übersicht: Steht sie beim zweiten Öffnen sofort? Wechselt die Dichte per Zwei-Finger-Geste? Ist der Übergang zum Einzelbild jetzt weich?
+27a. Zeitfilter: Lässt sich der Zeitraum durch Wischen über die Überschrift wechseln?
+27b. Favorit setzen: Fragt iOS nach Fotos, und liegt das Bild danach dort?
+27c. Objektive: Sind die sieben im Sucher klar zu unterscheiden? Ist SWIRL zu stark oder zu schwach?
+27d. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
 28. Mehrfachauswahl: Kommen alle gewählten Bilder im Share Sheet an, lässt sich „Bilder sichern" wählen?
 29. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
