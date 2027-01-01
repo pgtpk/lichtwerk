@@ -158,6 +158,21 @@ final class Library {
         }
     }
 
+    /// Sichert nur die Entwicklungswerte. Alles andere bleibt, wie es inzwischen im Archiv steht,
+    /// etwa Tags, die währenddessen erkannt wurden.
+    func updateSettings(of id: UUID, to settings: DevelopmentSettings) async {
+        guard var current = shots.first(where: { $0.id == id }) else { return }
+        current.settings = settings
+        await update(current)
+    }
+
+    /// Setzt die Tags einer Aufnahme.
+    func setTags(_ tags: [String], for id: UUID) async {
+        guard var current = shots.first(where: { $0.id == id }) else { return }
+        current.tags = tags
+        await update(current)
+    }
+
     /// Löscht eine Aufnahme endgültig. Liefert `false`, wenn das nicht gelang.
     @discardableResult
     func delete(_ shot: ShotRecord) async -> Bool {

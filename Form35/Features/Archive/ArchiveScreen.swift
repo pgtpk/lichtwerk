@@ -33,7 +33,10 @@ struct ArchiveScreen: View {
             }
         }
         .animation(Motion.settle, value: app.archiveGrid)
-        .onAppear { selection = app.archiveShotID ?? library.shots.last?.id }
+        .onAppear {
+            selection = app.archiveShotID ?? library.shots.last?.id
+            app.tagPending()
+        }
         .onChange(of: app.archiveShotID) { _, id in
             if let id { selection = id }
         }
@@ -52,7 +55,7 @@ struct ArchiveScreen: View {
             if let shot = current {
                 ShotInfo(shot: shot)
                     .environment(\.theme, theme)
-                    .presentationDetents([.height(400)])
+                    .presentationDetents([.height(480)])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(theme.panel)
             }
@@ -66,7 +69,10 @@ struct ArchiveScreen: View {
     /// Was sich durchblättern lässt. Mit Favoritenfilter nur die Favoriten; die gerade gezeigte Aufnahme
     /// bleibt stehen, auch wenn ihr Herz eben entfernt wurde.
     private var pagerShots: [ShotRecord] {
-        ArchiveFilter.pager(library.shots, favoritesOnly: app.archiveFavoritesOnly, keeping: selection)
+        ArchiveFilter.pager(
+            library.shots, favoritesOnly: app.archiveFavoritesOnly, keeping: selection,
+            tag: app.archiveTag, profiles: library.profiles
+        )
     }
 
     // MARK: - Einzelbild
@@ -111,7 +117,10 @@ struct ArchiveScreen: View {
                     app.archiveGrid = true
                 }
                 Spacer()
-                TagLabel(text: (app.archiveFavoritesOnly ? "Favoriten  " : "") + String(format: "%03d / %03d", index, shots.count))
+                TagLabel(
+                    text: (app.archiveFavoritesOnly ? "Favoriten  " : "") + (app.archiveTag.map { $0 + "  " } ?? "")
+                        + String(format: "%03d / %03d", index, shots.count)
+                )
                     .padding(.trailing, Spacing.s)
             }
             .padding(.top, insets.top + MenuBar.height + Spacing.xxs)
@@ -190,7 +199,11 @@ struct ArchiveScreen: View {
 
     private var gridShots: [ShotRecord] {
         // Neueste zuerst.
-        Array(library.shots.filter { !app.archiveFavoritesOnly || $0.favorite }.reversed())
+        let profiles = library.profiles
+        let tag = app.archiveTag
+        return Array(library.shots.filter { shot in
+            (!app.archiveFavoritesOnly || shot.favorite) && (tag.map { ShotTags.has($0, shot: shot, profiles: profiles) } ?? true)
+        }.reversed())
     }
 
     private var grid: some View {
@@ -220,6 +233,8 @@ struct ArchiveScreen: View {
             .padding(.trailing, Spacing.xs)
             .padding(.top, insets.top + MenuBar.height + Spacing.xs)
             .padding(.bottom, Spacing.xs)
+
+            tagStrip
 
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 2) {
@@ -256,6 +271,39 @@ struct ArchiveScreen: View {
             .scrollIndicators(.hidden)
         }
         .background(theme.body)
+    }
+
+    /// Die häufigsten Tags als Filter. Ein Tipp wählt, ein zweiter hebt die Wahl auf.
+    @ViewBuilder
+    private var tagStrip: some View {
+        let tags = ShotTags.frequent(in: library.shots, profiles: library.profiles)
+        if !tags.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(tags, id: \.self) { tag in
+                        let selected = app.archiveTag?.lowercased() == tag.lowercased()
+                        Button {
+                            withAnimation(Motion.quick) { app.archiveTag = selected ? nil : tag }
+                        } label: {
+                            Text(tag)
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                .foregroundStyle(selected ? Palette.ivory : theme.dim)
+                                .lineLimit(1)
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .background(selected ? Palette.signalRed : theme.fill)
+                                .clipShape(Capsule())
+                                .frame(height: 38)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .padding(.bottom, Spacing.xxs)
+        }
     }
 
     private func gridGlyph(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -407,6 +455,8 @@ private struct ShotInfo: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @State private var adding = false
+    @State private var newTag = ""
 
     var body: some View {
         let profiles = app.library.profiles
@@ -444,10 +494,69 @@ private struct ShotInfo: View {
                     ("Korn-Seed", "\(shot.seed)")
                 ])
             }
+            tagRow
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .padding(.top, 32)
+        .alert("Tag hinzufügen", isPresented: $adding) {
+            TextField("Tag", text: $newTag)
+            Button("Hinzufügen") {
+                let tags = ShotTags.adding(newTag, to: shot.tags)
+                newTag = ""
+                Task { await app.library.setTags(tags, for: shot.id) }
+            }
+            Button("Abbrechen", role: .cancel) { newTag = "" }
+        }
+    }
+
+    /// Erkannte und eigene Tags lassen sich antippen und entfernen; die abgeleiteten stehen dahinter und bleiben.
+    private var tagRow: some View {
+        let own = shot.tags ?? []
+        let ownKeys = Set(own.map { $0.lowercased() })
+        let derived = ShotTags.derived(for: shot, profiles: app.library.profiles).filter { !ownKeys.contains($0.lowercased()) }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("Tags")
+                .font(Typography.label)
+                .foregroundStyle(theme.dim)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(own, id: \.self) { tag in
+                        Button {
+                            let remaining = own.filter { $0 != tag }
+                            Task { await app.library.setTags(remaining, for: shot.id) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(tag)
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(theme.dim)
+                            }
+                            .tagChip(ink: theme.ink, fill: theme.fill)
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityLabel("Tag \(tag) entfernen")
+                    }
+                    ForEach(derived, id: \.self) { tag in
+                        Text(tag)
+                            .tagChip(ink: theme.dim, fill: .clear)
+                            .overlay(Capsule().strokeBorder(theme.line))
+                    }
+                    Button { adding = true } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .bold))
+                            .tagChip(ink: Palette.signalRed, fill: theme.fill)
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel("Tag hinzufügen")
+                }
+            }
+            if shot.tags == nil {
+                Text("Motive werden noch erkannt.")
+                    .font(Typography.label)
+                    .foregroundStyle(theme.dim)
+            }
+        }
     }
 
     private func column(_ title: String, rows: [(String, String)]) -> some View {
@@ -471,14 +580,32 @@ private struct ShotInfo: View {
     }
 }
 
+private extension View {
+    func tagChip(ink: Color, fill: Color) -> some View {
+        font(.system(size: 13, weight: .medium).monospacedDigit())
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(height: 30)
+            .background(fill)
+            .clipShape(Capsule())
+    }
+}
+
 /// Suche und Favoritenfilter über Aufnahmen, ohne Oberfläche.
 enum ArchiveFilter {
-    /// Die Aufnahmen zum Durchblättern. Mit Favoritenfilter nur Favoriten und die gerade gezeigte Aufnahme;
-    /// gibt es keinen Favoriten, bleibt alles sichtbar, damit das Archiv nie leer erscheint.
-    static func pager(_ shots: [ShotRecord], favoritesOnly: Bool, keeping current: UUID?) -> [ShotRecord] {
-        guard favoritesOnly else { return shots }
-        let favorites = shots.filter { $0.favorite || $0.id == current }
-        return favorites.isEmpty ? shots : favorites
+    /// Die Aufnahmen zum Durchblättern. Mit Favoriten- oder Tagfilter nur die passenden und die gerade gezeigte
+    /// Aufnahme; passt keine, bleibt alles sichtbar, damit das Archiv nie leer erscheint.
+    static func pager(_ shots: [ShotRecord], favoritesOnly: Bool, keeping current: UUID?,
+                      tag: String? = nil, profiles: ProfileLibrary? = nil) -> [ShotRecord] {
+        guard favoritesOnly || tag != nil else { return shots }
+        let matching = shots.filter { shot in
+            if shot.id == current { return true }
+            if favoritesOnly, !shot.favorite { return false }
+            if let tag, let profiles, !ShotTags.has(tag, shot: shot, profiles: profiles) { return false }
+            return true
+        }
+        return matching.isEmpty ? shots : matching
     }
 
     static func apply(_ shots: [ShotRecord], query: String, favoritesOnly: Bool, rollNumber: Int,

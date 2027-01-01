@@ -21,8 +21,8 @@ enum ShotTags {
         if let place = shot.place {
             if let name = place.name, !name.isEmpty { tags.append(name) }
             let sun = SolarCalculator.position(at: shot.capturedAt, latitude: place.latitude, longitude: place.longitude)
-            if SolarPhase.golden.range.contains(sun.elevation) { tags.append("Goldene Stunde") }
-            if SolarPhase.blue.range.contains(sun.elevation) { tags.append("Blaue Stunde") }
+            if SolarPhase.golden.elevationRange.contains(sun.elevation) { tags.append("Goldene Stunde") }
+            if SolarPhase.blue.elevationRange.contains(sun.elevation) { tags.append("Blaue Stunde") }
         }
         return tags
     }

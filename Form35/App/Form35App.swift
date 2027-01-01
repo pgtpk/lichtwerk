@@ -109,6 +109,7 @@ struct RootView: View {
             }
             readWindowInsets()
             await app.library.load()
+            app.tagPending()
             await app.camera.start()
         }
         .onChange(of: scenePhase) { _, phase in

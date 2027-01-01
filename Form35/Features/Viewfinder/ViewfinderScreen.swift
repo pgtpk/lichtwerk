@@ -281,6 +281,27 @@ struct ViewfinderScreen: View {
                         .padding(.trailing, 6)
                         .transition(.opacity)
                 }
+                if model.capabilities?.supportsDepth == true {
+                    // Tiefenkarte mit aufnehmen: Daraus rechnet die Entwicklung die Schärfentiefe.
+                    Button {
+                        touched()
+                        Task { await model.toggleDepth() }
+                    } label: {
+                        Image(systemName: "camera.aperture")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(model.setup.depth ? Palette.carbon : Palette.ivory)
+                            .frame(width: 36, height: 30)
+                            .background(model.setup.depth ? Palette.ivory : Palette.carbon.opacity(0.55))
+                            .clipShape(Capsule())
+                            .frame(width: 42, height: 36, alignment: .topTrailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale())
+                    .opacity(secondaryVisible ? 1 : 0)
+                    .allowsHitTesting(secondaryVisible)
+                    .accessibilityLabel("Schärfentiefe")
+                    .accessibilityValue(model.setup.depth ? "Tiefenkarte wird aufgenommen" : "aus")
+                }
                 Button {
                     touched()
                     Task { await model.flip() }
@@ -415,6 +436,7 @@ struct ViewfinderScreen: View {
             let known = Set(app.library.shots.map(\.id))
             await model.capture()
             // Nach der Aufnahme zeigt das Archiv das neue Bild; bei zwei Kameras das der gewählten.
+            app.tagPending()
             guard app.tab == .camera, let shot = app.library.shots.first(where: { !known.contains($0.id) }) else { return }
             withAnimation(Motion.settle) { app.openInArchive(shot) }
         }

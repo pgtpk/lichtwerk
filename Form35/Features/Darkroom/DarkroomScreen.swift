@@ -23,6 +23,7 @@ struct DarkroomScreen: View {
     /// Was unter dem Bild eingestellt wird.
     private enum Tool: Hashable {
         case adjustment(Adjustment)
+        case bokeh
         case filter
         case history
         case recipes
@@ -30,6 +31,7 @@ struct DarkroomScreen: View {
         var title: String {
             switch self {
             case .adjustment(let adjustment): adjustment.title
+            case .bokeh: "Bokeh"
             case .filter: "Filter"
             case .history: "Verlauf"
             case .recipes: "Rezepte"
@@ -68,6 +70,32 @@ struct DarkroomScreen: View {
     // MARK: - Bild
 
     private func picture(_ shot: ShotRecord) -> some View {
+        GeometryReader { proxy in
+            pictureStack(shot, size: proxy.size)
+        }
+    }
+
+    /// Lage des Bilds in der Fläche: eingepasst, oben und unten mit Rand.
+    private func imageRect(in size: CGSize) -> CGRect? {
+        guard let image, image.width > 0, image.height > 0 else { return nil }
+        let available = CGSize(width: size.width, height: max(size.height - 2 * Spacing.s, 1))
+        let scale = min(available.width / CGFloat(image.width), available.height / CGFloat(image.height))
+        let fitted = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        return CGRect(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2, width: fitted.width, height: fitted.height)
+    }
+
+    /// Im Werkzeug Bokeh legt ein Tipp ins Bild die Schärfeebene fest.
+    private func setFocus(at point: CGPoint, size: CGSize) {
+        guard tool == .bokeh, !showBefore, let rect = imageRect(in: size), rect.contains(point) else { return }
+        change {
+            $0.focusX = Double((point.x - rect.minX) / rect.width)
+            $0.focusY = Double((point.y - rect.minY) / rect.height)
+        }
+        app.camera.haptics.detent()
+        commit("Schärfe gesetzt")
+    }
+
+    private func pictureStack(_ shot: ShotRecord, size: CGSize) -> some View {
         ZStack {
             Color.black
             if let image {
@@ -75,6 +103,18 @@ struct DarkroomScreen: View {
                     .resizable()
                     .scaledToFit()
                     .padding(.vertical, Spacing.s)
+                    .transition(.opacity)
+            }
+            if tool == .bokeh, !showBefore, let rect = imageRect(in: size) {
+                // Die Marke zeigt, wo die Schärfe liegt.
+                Rectangle()
+                    .strokeBorder(Palette.signalRed, lineWidth: 1.5)
+                    .frame(width: 44, height: 44)
+                    .position(
+                        x: rect.minX + rect.width * CGFloat(shot.settings.focusX ?? 0.5),
+                        y: rect.minY + rect.height * CGFloat(shot.settings.focusY ?? 0.5)
+                    )
+                    .allowsHitTesting(false)
                     .transition(.opacity)
             }
             VStack {
@@ -96,6 +136,9 @@ struct DarkroomScreen: View {
             let dx = value.translation.width
             guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
             step(dx < 0 ? 1 : -1)
+        })
+        .simultaneousGesture(SpatialTapGesture().onEnded { value in
+            setFocus(at: value.location, size: size)
         })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Aufnahme \(shot.frameNumber), \(library.profiles.film(shot.filmID).name)")
@@ -140,6 +183,16 @@ struct DarkroomScreen: View {
                         }
                     )
                     .accessibilityLabel(adjustment.title)
+                case .bokeh:
+                    // Die Blende bestimmt, wie weit alles vor und hinter der Schärfeebene verschwimmt.
+                    ChipPicker(
+                        options: ApertureStop.all, title: { ExposureFormat.aperture($0.value) },
+                        selection: ApertureStop(value: shot.settings.aperture ?? LensProfile.referenceAperture)
+                    ) { stop in
+                        change { $0.aperture = stop.value }
+                        commit("Blende " + ExposureFormat.aperture(stop.value))
+                    }
+                    .padding(.horizontal, 20)
                 case .filter:
                     ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
                         change { $0.filter = filter }
@@ -201,6 +254,8 @@ struct DarkroomScreen: View {
     private func tools(for shot: ShotRecord) -> [Tool] {
         let mono = library.profiles.film(shot.filmID).isMonochrome
         var list = Adjustment.allCases.filter { $0.appliesToMonochrome || !mono }.map(Tool.adjustment)
+        // Schärfentiefe gibt es nur für Aufnahmen mit Tiefenkarte; dann steht sie vorn.
+        if shot.hasDepth { list.insert(.bokeh, at: 0) }
         if mono { list.append(.filter) }
         list.append(.history)
         list.append(.recipes)
@@ -250,6 +305,7 @@ struct DarkroomScreen: View {
     private func isChanged(_ entry: Tool, shot: ShotRecord) -> Bool {
         switch entry {
         case .adjustment(let adjustment): adjustment.value(in: shot.settings) != adjustment.neutralValue
+        case .bokeh: shot.settings.focusX != nil
         case .filter: shot.settings.filter != .neutral
         case .history: position > 0
         case .recipes: false
@@ -290,6 +346,8 @@ struct DarkroomScreen: View {
                         change {
                             $0 = recipe.settings
                             $0.aperture = kept.aperture
+                            $0.focusX = kept.focusX
+                            $0.focusY = kept.focusY
                         }
                         commit(recipe.name)
                     }
@@ -408,7 +466,7 @@ struct DarkroomScreen: View {
         history = Array(history.prefix(position + 1)) + [shot.settings]
         labels = Array(labels.prefix(position + 1)) + [label]
         position = history.count - 1
-        Task { await library.update(shot) }
+        Task { await library.updateSettings(of: shot.id, to: shot.settings) }
     }
 
     private func travel(_ delta: Int) {
@@ -422,7 +480,7 @@ struct DarkroomScreen: View {
         current.settings = history[target]
         shot = current
         app.camera.haptics.detent()
-        Task { await library.update(current) }
+        Task { await library.updateSettings(of: current.id, to: current.settings) }
     }
 
     private func step(_ delta: Int) {
@@ -487,4 +545,11 @@ struct Ruler: View {
             onEnd()
         }
     }
+}
+
+/// Eine Stufe der Blendenreihe, für die Auswahl im Darkroom.
+struct ApertureStop: Hashable, Identifiable {
+    let value: Double
+    var id: Double { value }
+    static let all = LensProfile.apertures.map(ApertureStop.init(value:))
 }

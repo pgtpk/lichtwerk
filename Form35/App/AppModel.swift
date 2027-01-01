@@ -33,6 +33,10 @@ final class AppModel {
     var archiveGrid = false
     /// Das Archiv zeigt nur Favoriten, in den Kacheln wie beim Blättern.
     var archiveFavoritesOnly = false
+    /// Das Archiv zeigt nur Aufnahmen mit diesem Tag.
+    var archiveTag: String?
+    private var tagging = false
+    private var tagAttempted = Set<UUID>()
     /// Im Archiv blendet ein Tipp auf das Bild alle Bedienelemente aus.
     var chromeHidden = false
 
@@ -94,9 +98,34 @@ final class AppModel {
         archiveShotID = shot?.id
         // Eine Aufnahme, die kein Favorit ist, wäre im Favoritenfilter nicht zu sehen.
         if shot?.favorite != true { archiveFavoritesOnly = false }
+        if let tag = archiveTag, shot.map({ ShotTags.has(tag, shot: $0, profiles: library.profiles) }) != true {
+            archiveTag = nil
+        }
         archiveGrid = false
         chromeHidden = false
         tab = .archive
+    }
+
+    /// Vergibt im Hintergrund Tags für Aufnahmen, die noch keine haben, die neueste zuerst.
+    /// Die Erkennung läuft auf dem Gerät; jede Aufnahme wird je Sitzung höchstens einmal versucht.
+    func tagPending() {
+        guard !tagging, !Self.isRunningTests, let repository else { return }
+        tagging = true
+        Task {
+            while let shot = library.shots.last(where: { $0.tags == nil && !tagAttempted.contains($0.id) }) {
+                tagAttempted.insert(shot.id)
+                let url = repository.originalURL(for: shot)
+                let crop = shot.crop
+                let found = await Task.detached(priority: .utility) { () -> [String]? in
+                    guard let image = ImageLoader.load(url: url, crop: crop, maxPixelSize: 512) else { return nil }
+                    return Tagger.classify(image.cgImage)
+                }.value
+                // Inzwischen von Hand vergebene Tags gehen vor.
+                guard let found, library.shots.first(where: { $0.id == shot.id })?.tags == nil else { continue }
+                await library.setTags(found, for: shot.id)
+            }
+            tagging = false
+        }
     }
 
     func show(_ tab: Tab) {
