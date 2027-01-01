@@ -210,10 +210,56 @@ final class ShotTagTests: XCTestCase {
         XCTAssertTrue(ShotTags.has("urlaub", shot: a, profiles: profiles))
         XCTAssertFalse(ShotTags.has("Urlaub", shot: c, profiles: profiles))
 
-        let paged = ArchiveFilter.pager([a, b, c], favoritesOnly: false, keeping: nil, tag: "Urlaub", profiles: profiles)
+        let paged = ArchiveFilter.pager([a, b, c], favoritesOnly: false, keeping: nil, query: "Urlaub", profiles: profiles)
         XCTAssertEqual(paged.map(\.id), [a.id, b.id])
-        let none = ArchiveFilter.pager([a, b, c], favoritesOnly: false, keeping: nil, tag: "Gibt es nicht", profiles: profiles)
+        let none = ArchiveFilter.pager([a, b, c], favoritesOnly: false, keeping: nil, query: "Gibt es nicht", profiles: profiles)
         XCTAssertEqual(none.count, 3)
+    }
+
+    func testSearchMatchesEveryWordAgainstTheTags() {
+        var record = shot()
+        record.tags = ["Urlaub", "Sonnenuntergang"]
+        XCTAssertTrue(ShotTags.matches("", shot: record, profiles: profiles))
+        XCTAssertTrue(ShotTags.matches("sonne", shot: record, profiles: profiles))
+        XCTAssertTrue(ShotTags.matches("url 50", shot: record, profiles: profiles), "Jedes Wort darf einen anderen Tag treffen")
+        XCTAssertFalse(ShotTags.matches("sonne hund", shot: record, profiles: profiles))
+    }
+
+    func testSuggestionsPreferTagsThatStartWithTheInput() {
+        var a = shot()
+        a.tags = ["Sonnenuntergang", "Abendsonne"]
+        var b = shot()
+        b.tags = ["Sonnenblume"]
+        let found = ShotTags.suggestions(for: "sonn", in: [a, b], profiles: profiles)
+        XCTAssertEqual(Set(found.prefix(2)), ["Sonnenuntergang", "Sonnenblume"])
+        XCTAssertEqual(found.last, "Abendsonne")
+        XCTAssertEqual(ShotTags.suggestions(for: " ", in: [a, b], profiles: profiles), [])
+        XCTAssertFalse(ShotTags.suggestions(for: "Sonnenblume", in: [a, b], profiles: profiles).contains("Sonnenblume"))
+    }
+
+    func testContactSheetGroupsByDayAndFilmInStripsOfSix() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let day: TimeInterval = 86_400
+        let base = Date(timeIntervalSince1970: 1_800_000_000 - 1_800_000_000.truncatingRemainder(dividingBy: day) + 3_600)
+        func make(_ offset: TimeInterval, film: String, number: Int) -> ShotRecord {
+            var record = shot()
+            record.capturedAt = base.addingTimeInterval(offset)
+            record.filmID = film
+            record.frameNumber = number
+            return record
+        }
+        // Tag 1: acht Bilder auf einem Film. Tag 2: zwei auf demselben Film, dann eins auf einem anderen.
+        var shots = (0..<8).map { make(TimeInterval($0 * 60), film: "mono400", number: $0 + 1) }
+        shots += [make(day, film: "mono400", number: 9), make(day + 60, film: "mono400", number: 10)]
+        shots += [make(day + 120, film: "color200", number: 11)]
+        let strips = ContactSheet.strips(shots.shuffled(), calendar: calendar)
+        XCTAssertEqual(strips.map { $0.frames.map(\.frameNumber) }, [[11], [9, 10], [1, 2, 3, 4, 5, 6], [7, 8]])
+        XCTAssertEqual(strips.map(\.opensGroup), [true, true, true, false])
+        XCTAssertEqual(strips.map(\.filmID), ["color200", "mono400", "mono400", "mono400"])
+        XCTAssertEqual(ContactSheet.stripID(of: shots[7].id, in: strips), strips[3].id)
+        XCTAssertNil(ContactSheet.stripID(of: UUID(), in: strips))
+        XCTAssertEqual(Set(strips.map(\.id)).count, strips.count)
     }
 
     func testOlderRecordsHaveNoTagsAndNoDepth() throws {

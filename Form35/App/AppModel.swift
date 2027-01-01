@@ -33,8 +33,8 @@ final class AppModel {
     var archiveGrid = false
     /// Das Archiv zeigt nur Favoriten, in den Kacheln wie beim Blättern.
     var archiveFavoritesOnly = false
-    /// Das Archiv zeigt nur Aufnahmen mit diesem Tag.
-    var archiveTag: String?
+    /// Suche im Archiv: nur Aufnahmen, deren Tags dazu passen.
+    var archiveQuery = ""
     private var tagging = false
     private var tagAttempted = Set<UUID>()
     /// Im Archiv blendet ein Tipp auf das Bild alle Bedienelemente aus.
@@ -98,8 +98,8 @@ final class AppModel {
         archiveShotID = shot?.id
         // Eine Aufnahme, die kein Favorit ist, wäre im Favoritenfilter nicht zu sehen.
         if shot?.favorite != true { archiveFavoritesOnly = false }
-        if let tag = archiveTag, shot.map({ ShotTags.has(tag, shot: $0, profiles: library.profiles) }) != true {
-            archiveTag = nil
+        if shot.map({ ShotTags.matches(archiveQuery, shot: $0, profiles: library.profiles) }) != true {
+            archiveQuery = ""
         }
         archiveGrid = false
         chromeHidden = false

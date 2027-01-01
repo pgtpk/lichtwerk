@@ -51,15 +51,18 @@ struct DevelopedImage: View {
 /// Eine Datei für das Share Sheet.
 struct ShareItem: Identifiable {
     let id = UUID()
-    let url: URL
+    let urls: [URL]
+
+    init(url: URL) { urls = [url] }
+    init(urls: [URL]) { self.urls = urls }
 }
 
 /// Das Share Sheet von iOS: Sichern in Fotos, AirDrop, Dateien und andere Apps.
 struct ActivitySheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
@@ -137,6 +140,8 @@ struct ZoomableImage: UIViewRepresentable {
     let image: CGImage
     var onTap: () -> Void
     var onZoomChange: (Bool) -> Void
+    /// Das Bild wurde mit zwei Fingern unter seine Größe zusammengezogen.
+    var onPinchClose: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onTap: onTap, onZoomChange: onZoomChange)
@@ -174,6 +179,7 @@ struct ZoomableImage: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onTap = onTap
         coordinator.onZoomChange = onZoomChange
+        coordinator.onPinchClose = onPinchClose
         if coordinator.current !== image {
             coordinator.current = image
             coordinator.imageView.image = UIImage(cgImage: image)
@@ -187,6 +193,8 @@ struct ZoomableImage: UIViewRepresentable {
         var current: CGImage?
         var onTap: () -> Void
         var onZoomChange: (Bool) -> Void
+        var onPinchClose: () -> Void = {}
+        private var pinchedSmall = false
 
         init(onTap: @escaping () -> Void, onZoomChange: @escaping (Bool) -> Void) {
             self.onTap = onTap
@@ -197,6 +205,17 @@ struct ZoomableImage: UIViewRepresentable {
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             onZoomChange(scrollView.zoomScale > 1.01)
+            if scrollView.isZooming, scrollView.zoomScale < 0.82 { pinchedSmall = true }
+        }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            pinchedSmall = false
+        }
+
+        func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard pinchedSmall else { return }
+            pinchedSmall = false
+            onPinchClose()
         }
 
         @objc func singleTap() { onTap() }

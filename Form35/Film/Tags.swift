@@ -38,6 +38,25 @@ enum ShotTags {
         return all(for: shot, profiles: profiles).contains { $0.lowercased() == needle }
     }
 
+    /// Ob eine Aufnahme zur Suche passt: Jedes Wort der Eingabe muss in einem ihrer Tags vorkommen.
+    /// Eine leere Suche passt auf alles.
+    static func matches(_ query: String, shot: ShotRecord, profiles: ProfileLibrary) -> Bool {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let tags = all(for: shot, profiles: profiles).map { $0.lowercased() }
+        return words.allSatisfy { word in tags.contains { $0.contains(word) } }
+    }
+
+    /// Vorschläge zur Eingabe: Tags des Archivs, die damit beginnen, danach solche, die sie enthalten.
+    static func suggestions(for query: String, in shots: [ShotRecord], profiles: ProfileLibrary, limit: Int = 6) -> [String] {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return [] }
+        let known = frequent(in: shots, profiles: profiles, limit: .max)
+        let starting = known.filter { $0.lowercased().hasPrefix(needle) }
+        let containing = known.filter { !$0.lowercased().hasPrefix(needle) && $0.lowercased().contains(needle) }
+        return Array((starting + containing).filter { $0.lowercased() != needle }.prefix(limit))
+    }
+
     /// Die häufigsten Tags des Archivs, häufigste zuerst; bei Gleichstand nach Alphabet.
     static func frequent(in shots: [ShotRecord], profiles: ProfileLibrary, limit: Int = 16) -> [String] {
         var counts: [String: Int] = [:]
