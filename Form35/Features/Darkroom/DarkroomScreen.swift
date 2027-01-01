@@ -172,7 +172,6 @@ struct DarkroomScreen: View {
 
             ZStack {
             Group {
-                switch tool {            Group {
                 switch tool {
                 case .adjustment(let adjustment):
                     Ruler(
