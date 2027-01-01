@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **113 von 113 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **122 von 122 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -17,7 +17,12 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | Bereich | Was er kann |
 |---|---|
 | **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
-| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons, Blickanzeige und Kamerawechsel, unten in einer Reihe Zeit, ISO, Belichtungsmesser und Modus (rot auf grauer Platte). Unter dem Rahmen links Brennweite mit Auflösung, rechts das Objektiv. Seitlich wischen wechselt das Objektiv und nennt kurz dessen Charakter. Unten: Licht, Brennweiten, gleichzeitige Aufnahme, Auslöser. Nach jeder Aufnahme zeigt das Archiv das neue Bild |
+| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons, Blickanzeige, Tiefe und Kamerawechsel; unten in einer Reihe Zeit, ISO, Blende, Brennweite, Korrektur und Fokus. Unter dem Rahmen links die Auflösung, rechts das Objektiv. Seitlich wischen im Bild wechselt das Objektiv. Unten: Licht, Farbfilter, Serie, gleichzeitige Aufnahme, Auslöser |
+| **Werte im Rahmen** | Über einen Wert wischen verstellt ihn; dabei erscheint seine Skala als Band, das dem Finger folgt. Fest drücken wechselt zwischen Automatik (rot) und Handeinstellung (orange). Wer einen Wert der Automatik anfasst, übernimmt ihn an der gemessenen Stelle. Zeit und ISO einzeln ergeben Zeit- oder ISO-Vorwahl, beide zusammen manuelle Belichtung. Von Hand beginnt die ISO beim Nennwert des Films. Blende und Brennweite kehren auf festen Druck zum Ausgangswert zurück (Blende des Objektivs, 50 mm) |
+| **Licht** | Tippen schaltet ein und aus, seitlich wischen dimmt in zehn Stufen |
+| **Farbfilter** | Neben dem Licht. Tippen geht zum nächsten, wischen wählt auf der Skala. Nur mit Schwarz-Weiß-Film |
+| **Serie** | Eigene Taste; der Auslöser wird rot. Gehalten nimmt er Bild um Bild auf, einzeln gedrückt eins nach dem anderen. Die App bleibt im Sucher und zählt mit. Ohne Serie öffnet nach jeder Aufnahme das Archiv |
+| Einstellungen | Griff über der Bedienzone oder Wisch nach oben. Dort auch Raster, Peaking und Zebra |
 | **Blickanzeige** | Nur bei der Frontkamera. Ein Auge im Rahmen: blass ohne Gesicht, mit Pfeil nach oben bei abgewandtem Blick, rot gefüllt mit leichtem Tick bei Blick in die Kamera. Gerechnet auf dem Gerät aus Kopfhaltung und Lage der Pupillen (Vision), etwa acht Mal pro Sekunde; kein Bild wird dafür gespeichert. Eine Näherung: Die Schwellen sind nicht am Gerät geeicht, und der kleine Unterschied zwischen Blick auf den Bildschirm und Blick in die Linse ist so kaum zu erkennen |
 | **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
 | **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
@@ -38,6 +43,22 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 **Berechtigungen:** `NSLocationWhenInUseUsageDescription` (Standort, nur während der Nutzung). iOS fragt erst, wenn das erste Info-Icon eingeschaltet wird. Eine besondere Capability im Entwickler-Account braucht das nicht.
 
 **Nicht gebaut:** Wetter und Temperatur (WeatherKit) und das Sperrbildschirm-Widget. Beide brauchen Einrichtung im Entwickler-Account und zusätzliche Targets.
+
+## Archiv: Kontaktbogen
+
+| Funktion | Anmerkung |
+|---|---|
+| **Kontaktbogen** | Ersetzt die Kachelansicht. Die Aufnahmen liegen als Filmstreifen untereinander, je sechs Bilder im vollen Format 2:3, mit Perforation, Filmname, Datum und Bildnummern am Rand. Ein neuer Streifen beginnt mit jedem Tag und jedem Filmwechsel; die jüngste Gruppe steht oben |
+| Favoriten | rot eingekreist, wie mit dem Fettstift |
+| Übergang | Ein Tipp auf ein Bild lässt es aus dem Bogen herauswachsen. In der Einzelansicht führen zwei zusammengezogene Finger oder der Pfeil zurück; der Bogen steht dann an der Stelle des Bilds |
+| **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Gewählte Bilder tragen ein rotes Häkchen. Unten: teilen oder sichern über das Share Sheet von iOS (HEIF oder JPEG, alle gemeinsam) und löschen mit Rückfrage |
+| Kontaktbogen-Export | wie bisher als JPEG oder PDF |
+
+## Darkroom: Werkbank
+
+Werkzeuge als Kapseln wie in der Leiste, das gewählte rot. Der Wert steht groß in der Mitte und wird orange, sobald er verändert ist; veränderte Werkzeuge tragen einen orangen Punkt. Rückgängig, Wiederholen und Zurück zum Original sind runde Tasten. Beim Wechsel des Werkzeugs blendet der Regler weich über. Die Werkzeuge tragen deutsche Namen.
+
+**Entfallen:** das Technik-Panel mit Einstellrad, der Modus „Classic" (an seine Stelle tritt: ISO von Hand beginnt beim Nennwert des Films), die Brennweitenreihe unten, die Farbfilter im Filmmenü, die Tag-Tasten im Archiv.
 
 ## Schärfentiefe (Bokeh)
 
@@ -63,7 +84,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | **Erkannte Motive** | Die Bilderkennung von iOS (Vision) ordnet jede Aufnahme im Hintergrund bis zu fünf Begriffen zu, nur bei hoher Sicherheit. Alles geschieht auf dem Gerät. Rund 430 häufige Begriffe tragen deutsche Namen; seltene bleiben englisch stehen |
 | **Abgeleitete Tags** | Aus den Daten der Aufnahme, immer richtig: Schwarz-Weiß oder Farbe, Film, Objektiv, Brennweite, Selfie, Langzeit, Tiefe, Ort, goldene oder blaue Stunde |
 | **Eigene Tags** | In den Aufnahmedaten (im Archiv nach oben wischen): Plus fügt hinzu, ein Tipp auf einen erkannten oder eigenen Tag entfernt ihn |
-| **Filter** | Die Kachelansicht zeigt die häufigsten Tags als Reihe. Ein Tipp filtert; das Blättern in der Einzelansicht folgt dem Filter, wie bei den Favoriten |
+| **Suche** | Lupe auf dem Kontaktbogen. Jedes Wort der Eingabe muss in einem Tag der Aufnahme vorkommen; passende Tags des Archivs erscheinen als Vorschlag. Das Blättern in der Einzelansicht folgt der Suche, wie bei den Favoriten |
 
 **Ungeprüft am Gerät:** die Qualität der Erkennung an echten Fotos. Geprüft ist, dass alle übersetzten Begriffe zum Wortschatz der Bilderkennung gehören.
 
@@ -126,7 +147,13 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 20. Mit Tiefenkarte ein Motiv in etwa einem Meter Abstand aufnehmen: Ist der Hintergrund im Archiv unscharf, und liegt die Unschärfe an der richtigen Stelle (nicht gedreht oder gespiegelt)?
 21. Darkroom → Bokeh: Ändert die Blende die Unschärfe, und wandert die Schärfe beim Tipp ins Bild?
 22. Archiv: Erscheinen nach kurzer Zeit Tags an neuen und alten Aufnahmen? Passen sie zum Motiv?
-23. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
+23. Werte im Rahmen: Lässt sich jeder Wert per Wisch verstellen, ohne dass dabei das Objektiv wechselt? Ist die Reihe breit genug zum Treffen?
+24. Fester Druck auf Zeit und ISO: Wechselt die Farbe zwischen Rot und Orange, und hält die Kamera den gesetzten Wert? Regelt bei ISO von Hand die Zeit nach?
+25. Licht: Dimmt der Wisch in zehn spürbaren Stufen?
+26. Serie: Nimmt der gehaltene Auslöser fortlaufend auf, und wie schnell?
+27. Kontaktbogen: Blättern flüssig auch bei vielen Aufnahmen? Führt das Zusammenziehen in der Einzelansicht zurück?
+28. Mehrfachauswahl: Kommen alle gewählten Bilder im Share Sheet an, lässt sich „Bilder sichern" wählen?
+29. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
