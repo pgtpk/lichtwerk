@@ -17,6 +17,7 @@ struct DarkroomScreen: View {
     @State private var showBefore = false
     @State private var tool = Tool.adjustment(.exposure)
     @State private var recipeName = ""
+    @Namespace private var toolSpace
 
     private var library: Library { app.library }
 
@@ -151,9 +152,11 @@ struct DarkroomScreen: View {
 
     // MARK: - Werkbank
 
+    /// Die Werkbank: oben Verlaufstasten und der Wert groß in der Mitte, darunter der Regler des gewählten
+    /// Werkzeugs, unten die Werkzeuge als Kapseln wie in der Leiste. Was verändert ist, trägt Orange.
     private func bench(_ shot: ShotRecord) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            HStack(spacing: Spacing.xs) {
                 iconButton("arrow.uturn.backward", label: "Rückgängig", enabled: position > 0) { travel(-1) }
                 iconButton("arrow.uturn.forward", label: "Wiederholen", enabled: position < history.count - 1) { travel(1) }
                 Spacer()
@@ -162,16 +165,20 @@ struct DarkroomScreen: View {
                     commit("Original")
                 }
             }
-            .padding(.horizontal, Spacing.s)
+            .padding(.horizontal, Spacing.m)
             .overlay { readout(shot) }
             .frame(height: 64)
+            .padding(.top, Spacing.xs)
 
+            ZStack {
             Group {
+                switch tool {            Group {
                 switch tool {
                 case .adjustment(let adjustment):
                     Ruler(
                         value: adjustment.value(in: shot.settings), range: adjustment.range,
                         step: adjustment.step, neutral: adjustment.neutralValue,
+                        tint: adjustment.value(in: shot.settings) == adjustment.neutralValue ? Palette.signalRed : Palette.amber,
                         onChange: { value in
                             change { adjustment.set(value, in: &$0) }
                             app.camera.haptics.detent()
@@ -205,27 +212,35 @@ struct DarkroomScreen: View {
                     recipes(shot)
                 }
             }
-            .frame(height: 64)
+            .id(tool)
+            .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+            .frame(height: 60)
 
             toolStrip(shot)
+                .padding(.top, Spacing.xxs)
+                .padding(.bottom, Spacing.xs)
         }
+        .animation(Motion.quick, value: tool)
         .background(theme.panel)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
     }
 
-    /// Name und Wert des gewählten Reglers, groß in der Mitte. Doppeltipp setzt ihn zurück.
+    /// Name und Wert des gewählten Werkzeugs in der Mitte. Ein veränderter Wert steht orange; Doppeltipp setzt ihn zurück.
     @ViewBuilder
     private func readout(_ shot: ShotRecord) -> some View {
         if case .adjustment(let adjustment) = tool {
             let value = adjustment.value(in: shot.settings)
-            VStack(spacing: 2) {
-                Text(valueText(value, adjustment: adjustment))
-                    .font(.system(size: 22, weight: .medium).monospacedDigit())
-                    .foregroundStyle(value == adjustment.neutralValue ? theme.dim : theme.ink)
-                    .contentTransition(.numericText())
-                Text(adjustment.title)
-                    .font(Typography.label)
+            let changed = value != adjustment.neutralValue
+            VStack(spacing: 3) {
+                Text(adjustment.title.uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.2)
                     .foregroundStyle(theme.dim)
+                Text(valueText(value, adjustment: adjustment))
+                    .font(.system(size: 26, weight: .light).monospacedDigit())
+                    .foregroundStyle(changed ? Palette.amber : theme.ink)
+                    .contentTransition(.numericText())
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
@@ -234,11 +249,32 @@ struct DarkroomScreen: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(adjustment.title) \(valueText(value, adjustment: adjustment))")
-            .accessibilityHint("Doppeltipp setzt den Wert zurück")
         } else {
-            Text(tool.title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(theme.ink)
+            VStack(spacing: 4) {
+                Text(tool.title.uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(theme.dim)
+                Text(detail(for: shot))
+                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                    .foregroundStyle(theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+            }
+            .frame(maxWidth: 190)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Was zu einem Werkzeug ohne Regler in der Mitte steht.
+    private func detail(for shot: ShotRecord) -> String {
+        switch tool {
+        case .bokeh: "Ins Bild tippen setzt die Schärfe"
+        case .filter: shot.settings.filter.title
+        case .history: "Stand \(position + 1) von \(history.count)"
+        case .recipes: library.recipes.isEmpty ? "Noch kein Rezept" : "\(library.recipes.count) gesichert"
+        case .adjustment: ""
         }
     }
 
@@ -265,27 +301,38 @@ struct DarkroomScreen: View {
     private func toolStrip(_ shot: ShotRecord) -> some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(tools(for: shot), id: \.self) { entry in
                         let selected = entry == tool
                         let changed = isChanged(entry, shot: shot)
                         Button {
+                            app.camera.haptics.detent()
                             withAnimation(Motion.quick) {
                                 tool = entry
                                 reader.scrollTo(entry, anchor: .center)
                             }
                         } label: {
-                            VStack(spacing: 5) {
-                                Text(entry.title)
-                                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? theme.ink : theme.dim)
-                                Circle()
-                                    .fill(changed ? Palette.brass : .clear)
-                                    .frame(width: 4, height: 4)
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(height: 52)
-                            .contentShape(Rectangle())
+                            Text(entry.title)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(selected ? Palette.ivory : theme.dim)
+                                .padding(.horizontal, 13)
+                                .frame(height: 34)
+                                .background {
+                                    if selected {
+                                        Capsule()
+                                            .fill(Palette.signalRed)
+                                            .matchedGeometryEffect(id: "tool", in: toolSpace)
+                                    }
+                                }
+                                .overlay(alignment: .topTrailing) {
+                                    // Verändert: ein oranger Punkt, wie die von Hand gesetzten Werte im Sucher.
+                                    Circle()
+                                        .fill(changed ? (selected ? Palette.ivory : Palette.amber) : .clear)
+                                        .frame(width: 5, height: 5)
+                                        .offset(x: -5, y: 5)
+                                }
+                                .frame(height: Spacing.touch)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .id(entry)
@@ -296,10 +343,7 @@ struct DarkroomScreen: View {
                 .padding(.horizontal, 12)
             }
         }
-        .frame(height: 52)
-        .overlay(alignment: .top) {
-            Rectangle().fill(theme.line).frame(height: 1)
-        }
+        .frame(height: Spacing.touch)
     }
 
     private func isChanged(_ entry: Tool, shot: ShotRecord) -> Bool {
@@ -380,7 +424,7 @@ struct DarkroomScreen: View {
                                         .fill(index == 0 ? .clear : (passed ? theme.ink : theme.line))
                                         .frame(height: 1)
                                     Circle()
-                                        .fill(selected ? Palette.brass : (passed ? theme.ink : theme.dim.opacity(0.5)))
+                                        .fill(selected ? Palette.signalRed : (passed ? theme.ink : theme.dim.opacity(0.5)))
                                         .frame(width: selected ? 9 : 6, height: selected ? 9 : 6)
                                     Rectangle()
                                         .fill(index == history.count - 1 ? .clear : (index < position ? theme.ink : theme.line))
@@ -414,8 +458,11 @@ struct DarkroomScreen: View {
     private func iconButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.ink)
+                .frame(width: 38, height: 38)
+                .background(theme.fill)
+                .clipShape(Circle())
                 .frame(width: Spacing.touch, height: Spacing.touch)
                 .contentShape(Rectangle())
         }
@@ -498,6 +545,8 @@ struct Ruler: View {
     let range: ClosedRange<Double>
     let step: Double
     let neutral: Double
+    /// Farbe der Marke in der Mitte; ohne Angabe die Schriftfarbe.
+    var tint: Color?
     let onChange: (Double) -> Void
     let onEnd: () -> Void
 
@@ -516,13 +565,13 @@ struct Ruler: View {
                 let x = centre + CGFloat((tick - value) / step) * spacing
                 let isNeutral = abs(tick - neutral) < step / 2
                 let major = isNeutral || index % 5 == 0
-                let height: CGFloat = isNeutral ? 26 : (major ? 18 : 10)
-                let fade = 1 - min(abs(x - centre) / centre, 1) * 0.75
+                let height: CGFloat = isNeutral ? 24 : (major ? 16 : 8)
+                let fade = 1 - min(abs(x - centre) / centre, 1) * 0.85
                 let rect = CGRect(x: x - 0.5, y: size.height - 12 - height, width: 1, height: height)
-                context.fill(Path(rect), with: .color((isNeutral ? Palette.brass : (major ? theme.ink : theme.dim)).opacity(fade)))
+                context.fill(Path(rect), with: .color((major ? theme.ink : theme.dim).opacity(fade)))
             }
             let marker = CGRect(x: centre - 1, y: size.height - 46, width: 2, height: 38)
-            context.fill(Path(roundedRect: marker, cornerRadius: 1), with: .color(theme.ink))
+            context.fill(Path(roundedRect: marker, cornerRadius: 1), with: .color(tint ?? theme.ink))
         }
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 1)

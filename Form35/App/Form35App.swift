@@ -60,7 +60,8 @@ struct RootView: View {
                     case .archive: ArchiveScreen()
                     }
                 }
-                .transition(.opacity)
+                // Darkroom und Archiv legen sich weich über den Sucher und sinken beim Verlassen leicht zurück.
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
 
                 // Die Leiste liegt über allem außer Filmmenü und Startseite; nichts darf sie verdecken.
                 MenuBar()

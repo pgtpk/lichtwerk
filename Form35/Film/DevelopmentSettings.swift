@@ -38,18 +38,18 @@ enum Adjustment: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .exposure: "Exposure"
+        case .exposure: "Belichtung"
         case .push: "Push / Pull"
-        case .grade: "Contrast grade"
-        case .black: "Black point"
-        case .shadows: "Shadows"
-        case .highlights: "Highlights"
-        case .microcontrast: "Microcontrast"
-        case .grain: "Film grain"
+        case .grade: "Gradation"
+        case .black: "Schwarzpunkt"
+        case .shadows: "Schatten"
+        case .highlights: "Lichter"
+        case .microcontrast: "Mikrokontrast"
+        case .grain: "Korn"
         case .halation: "Halation"
-        case .vignette: "Vignetting"
-        case .temperature: "Color temperature"
-        case .saturation: "Color intensity"
+        case .vignette: "Vignette"
+        case .temperature: "Farbtemperatur"
+        case .saturation: "Sättigung"
         }
     }
 
