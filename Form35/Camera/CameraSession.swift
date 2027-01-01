@@ -160,7 +160,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
             if level == .off {
                 device.torchMode = .off
             } else {
-                try? device.setTorchModeOn(level: min(level.rawValue, AVCaptureDevice.maxAvailableTorchLevel))
+                try? device.setTorchModeOn(level: min(level.fraction, AVCaptureDevice.maxAvailableTorchLevel))
             }
         }
     }

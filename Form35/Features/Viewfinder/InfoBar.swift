@@ -248,6 +248,9 @@ struct SettingsSheet: View {
     @AppStorage(Pref.showCoordinates) private var showCoordinates = false
     @AppStorage(Pref.stampOnExport) private var stamp = false
     @AppStorage(Pref.dim) private var dim = 0.45
+    @AppStorage(Pref.grid) private var grid = false
+    @AppStorage(Pref.peaking) private var peaking = false
+    @AppStorage(Pref.zebra) private var zebra = false
 
     var body: some View {
         ScrollView {
@@ -281,6 +284,10 @@ struct SettingsSheet: View {
                         .frame(width: 200)
                         .accessibilityLabel("Abdunklung außerhalb des Rahmens")
                 }
+
+                toggle("Raster", $grid)
+                toggle("Schärfekanten (Peaking)", $peaking)
+                toggle("Überbelichtung (Zebra)", $zebra)
 
                 section("Info-Icons")
                 toggle("Ort", $showLocation)

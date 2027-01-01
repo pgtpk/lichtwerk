@@ -9,6 +9,8 @@ enum Palette {
     static let silver = Color(hex: 0xA6A7A2)
     /// Das Rot des Logos: Anzeigen im Leuchtrahmen, Markierung in der Leiste, Warnungen.
     static let signalRed = Color(hex: 0xC53C3B)
+    /// Von Hand gesetzte Werte im Leuchtrahmen. Rot heißt Automatik, Orange heißt gesetzt.
+    static let amber = Color(hex: 0xE8912D)
     static let paper = Color(hex: 0xE9E4D8)
     static let brass = Color(hex: 0xAE9464)
 }

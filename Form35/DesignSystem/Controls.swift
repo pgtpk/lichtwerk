@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Griff zum Aufziehen und Schließen des Technik-Panels.
+/// Griff über der Bedienzone: öffnet die Einstellungen.
 struct Grabber: View {
     @Environment(\.theme) private var theme
 
@@ -13,34 +13,47 @@ struct Grabber: View {
     }
 }
 
-/// Kreisförmiger Auslöser.
+/// Kreisförmiger Auslöser. Meldet Drücken und Loslassen getrennt, damit eine Serie läuft, solange er gehalten wird.
+/// In der Serie ist die Scheibe rot.
 struct ShutterButton: View {
-    let action: () -> Void
+    var series = false
+    let onDown: () -> Void
+    let onUp: () -> Void
     @Environment(\.theme) private var theme
+    @State private var pressed = false
 
     var body: some View {
-        Button(action: action) {
+        ZStack {
             Circle()
                 .strokeBorder(theme.ink, lineWidth: 2)
                 .frame(width: 74, height: 74)
+            Circle()
+                .fill(series ? Palette.signalRed : theme.ink)
+                .frame(width: 60, height: 60)
+                .scaleEffect(pressed ? 0.86 : 1)
         }
-        .buttonStyle(ShutterStyle(ink: theme.ink))
-        .accessibilityLabel("Auslösen")
-    }
-}
-
-private struct ShutterStyle: ButtonStyle {
-    let ink: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay(
-                Circle()
-                    .fill(ink)
-                    .frame(width: 60, height: 60)
-                    .scaleEffect(configuration.isPressed ? 0.86 : 1)
-                    .animation(Motion.quick, value: configuration.isPressed)
-            )
+        .animation(Motion.quick, value: pressed)
+        .animation(Motion.quick, value: series)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !pressed else { return }
+                    pressed = true
+                    onDown()
+                }
+                .onEnded { _ in
+                    pressed = false
+                    onUp()
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(series ? "Auslösen, Serie" : "Auslösen")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            onDown()
+            onUp()
+        }
     }
 }
 

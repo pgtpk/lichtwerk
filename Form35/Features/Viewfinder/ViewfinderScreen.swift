@@ -10,12 +10,19 @@ struct ViewfinderScreen: View {
     @Environment(\.safeInsets) private var insets
     @Environment(\.openURL) private var openURL
     @State private var overlaysHidden = false
-    @State private var panelOpen = false
-    @State private var drag: CGFloat = 0
-    @State private var showGrid = false
-    @State private var peaking = false
-    @State private var zebra = false
+    @AppStorage(Pref.grid) private var showGrid = false
+    @AppStorage(Pref.peaking) private var peaking = false
+    @AppStorage(Pref.zebra) private var zebra = false
     @State private var blackout = false
+    /// Der Wert, dessen Skala gerade offen ist, und wie weit sie unter dem Finger verschoben ist.
+    @State private var adjusting: Adjust?
+    @State private var dragStart: Int?
+    @State private var scaleDrift: CGFloat = 0
+    @State private var scaleTick = 0
+    /// Auslöser gehalten; in der Serie läuft die Aufnahme so lange weiter.
+    @State private var holding = false
+    @State private var shooting = false
+    @State private var seriesCount = 0
     @State private var showSettings = false
     @State private var infoDetail: InfoItem?
     /// Aufgeräumter Sucher: Nach einer Weile ohne Berührung treten die Nebenanzeigen zurück.
@@ -33,9 +40,15 @@ struct ViewfinderScreen: View {
     @State private var focusPoint: CGPoint?
     @State private var focusTick = 0
 
-    /// Griff 18, Brennweiten 44, Auslöser 96.
+    /// Griff 18, Nebentasten 44, Auslöser 96.
     private let controlsHeight: CGFloat = 158
-    private let panelHeight: CGFloat = 520
+
+    /// Was sich mit einem Wisch verstellen lässt: die Werte im Leuchtrahmen, das Licht und der Farbfilter.
+    private enum Adjust: Hashable {
+        case value(FrameValue)
+        case torch
+        case filter
+    }
 
     private struct IdleKey: Hashable {
         var activity: Int
@@ -46,11 +59,11 @@ struct ViewfinderScreen: View {
 
     /// Solange etwas eingestellt wird oder eine Aufnahme läuft, blendet nichts aus.
     private var idleBlocked: Bool {
-        panelOpen || showSettings || app.filmDrawerOpen || infoDetail != nil
+        showSettings || app.filmDrawerOpen || infoDetail != nil || adjusting != nil || holding
             || model.longExposure != nil || model.isCapturing || app.tab != .camera
     }
 
-    /// Ob die Anzeigen im Leuchtrahmen, Kamerawechsel, Brennweiten und Licht zu sehen sind. Der Auslöser bleibt immer.
+    /// Ob die Anzeigen im Leuchtrahmen, Kamerawechsel und Nebentasten zu sehen sind. Der Auslöser bleibt immer.
     private var secondaryVisible: Bool { !overlaysHidden && !(clean && idle) }
 
     private var infoWanted: Bool { showLocation || showGolden || showBlue || showSun }
@@ -70,8 +83,6 @@ struct ViewfinderScreen: View {
             let top = insets.top + MenuBar.height + Spacing.xs
             let bottom = insets.bottom + controlsHeight
             let viewport = CGRect(x: 0, y: top, width: size.width, height: max(size.height - top - bottom, 1))
-            let travel = panelHeight + insets.bottom
-            let panelOffset = panelOpen ? min(max(0, drag), travel) : max(0, travel + min(0, drag))
             let state = previewState(viewport: viewport, size: size)
             let frame = state.geometry
                 .fullBleed(viewAspect: size.width / max(size.height, 1), viewport: state.viewport).frame.scaled(to: size)
@@ -83,7 +94,11 @@ struct ViewfinderScreen: View {
                     state: state,
                     showOverlays: !overlaysHidden,
                     showGrid: showGrid,
-                    onCapture: shoot
+                    onCapture: {
+                        // Die Taste am Gehäuse löst einzeln aus.
+                        holding = false
+                        startShooting()
+                    }
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .local) { point in
@@ -127,40 +142,15 @@ struct ViewfinderScreen: View {
                         .transition(.opacity)
                 }
 
-                if model.manualFocus {
-                    // Im Leuchtrahmen, über der Wertezeile.
-                    focusRuler
-                        .frame(width: frame.width - 16, height: 46)
-                        .offset(y: frame.maxY - 46 - 8 - 36)
-                        .transition(.opacity)
-                }
-
                 controls
                     .frame(height: controlsHeight)
                     .padding(.bottom, insets.bottom)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .environment(\.theme, .overImage)
-
-                Color.black
-                    .opacity(0.4 * (1 - panelOffset / travel))
-                    .allowsHitTesting(panelOpen)
-                    .onTapGesture { setPanel(false) }
-
-                TechnicalPanel(
-                    showGrid: $showGrid, peaking: $peaking, zebra: $zebra,
-                    openSettings: { showSettings = true }, close: { setPanel(false) }
-                )
-                .padding(.bottom, insets.bottom)
-                .frame(height: travel, alignment: .top)
-                .background(theme.panel)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
-                .offset(y: panelOffset)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .simultaneousGesture(panelDrag(opening: false))
-                .accessibilityHidden(!panelOpen)
             }
             .animation(Motion.settle, value: model.focal)
             .animation(Motion.fade, value: model.manualFocus)
+            .animation(Motion.quick, value: adjusting)
             .animation(.easeInOut(duration: 0.5), value: secondaryVisible)
         }
         .task(id: IdleKey(activity: activity, blocked: idleBlocked, enabled: clean, delay: idleDelay)) {
@@ -171,6 +161,13 @@ struct ViewfinderScreen: View {
             guard !Task.isCancelled, policy.shouldHide(lastActivity: started, now: Date().addingTimeInterval(0.05), blocked: idleBlocked) else { return }
             infoDetail = nil
             idle = true
+        }
+        .task(id: scaleTick) {
+            // Die Skala bleibt nach dem Loslassen einen Augenblick stehen und tritt dann zurück.
+            guard scaleTick > 0 else { return }
+            try? await Task.sleep(for: .seconds(0.9))
+            guard !Task.isCancelled, dragStart == nil else { return }
+            adjusting = nil
         }
         .task(id: infoWanted && app.tab == .camera) {
             // Die Ortung läuft nur, solange ein Info-Icon eingeschaltet und die Kamera zu sehen ist.
@@ -183,29 +180,6 @@ struct ViewfinderScreen: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(theme.panel)
         }
-    }
-
-    /// Im manuellen Fokus: Schärfe direkt am Lineal ziehen. Der Wert bleibt, bis er geändert wird.
-    private var focusRuler: some View {
-        HStack(spacing: Spacing.xs) {
-            Text("Nah")
-            Ruler(
-                value: (Double(model.lensPosition) * 100).rounded() / 100, range: 0...1, step: 0.01, neutral: -1,
-                onChange: {
-                    model.setLensPosition(Float($0))
-                    touched()
-                },
-                onEnd: {}
-            )
-            .accessibilityLabel("Fokus, nah bis fern")
-            Text("Fern")
-        }
-        .font(Typography.label)
-        .foregroundStyle(Palette.ivory.opacity(0.7))
-        .padding(.horizontal, Spacing.s)
-        .background(Palette.carbon.opacity(0.55))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .environment(\.theme, .overImage)
     }
 
     /// Tipp in den Sucher. Im manuellen Fokus stellt er auf den Punkt scharf. Sonst schließt er eine offene Detailansicht;
@@ -265,7 +239,7 @@ struct ViewfinderScreen: View {
             }
     }
 
-    /// Die Anzeigen im Leuchtrahmen: oben Info-Icons und Kamerawechsel, unten in Rot die Werte der Aufnahme.
+    /// Die Anzeigen im Leuchtrahmen: oben Info-Icons und Kamerawechsel, unten die Werte der Aufnahme.
     /// Sie liegen nur im Sucher und kommen nie ins Bild.
     private var frameInfo: some View {
         let infoVisible = secondaryVisible || (infoAlways && !overlaysHidden)
@@ -321,16 +295,141 @@ struct ViewfinderScreen: View {
                 .accessibilityLabel(model.setup.position == .back ? "Zur Frontkamera wechseln" : "Zur Rückkamera wechseln")
             }
             Spacer(minLength: 0)
-            FrameReadout(
-                duration: model.displayedShutter, iso: model.reading.iso, offset: model.meterOffset,
-                mode: model.mode, status: statusText
-            )
-            .opacity(secondaryVisible ? 1 : 0)
-            .allowsHitTesting(false)
+            if let adjusting {
+                ValueScale(
+                    title: title(adjusting), labels: labels(adjusting),
+                    position: CGFloat(index(adjusting)) + scaleDrift, tint: tint(adjusting)
+                )
+                .padding(.bottom, 6)
+                .transition(.opacity.combined(with: .offset(y: 8)))
+                .allowsHitTesting(false)
+            }
+            valueRow
+                .opacity(secondaryVisible ? 1 : 0)
+                .allowsHitTesting(secondaryVisible)
         }
     }
 
-    /// Unter dem Leuchtrahmen, außerhalb des Bilds: links Brennweite und Auflösung, rechts das Objektiv.
+    /// Die Werte der Aufnahme in einer Reihe. Über einen Wert wischen verstellt ihn, fest drücken wechselt
+    /// zwischen Automatik (rot) und Handeinstellung (orange).
+    private var valueRow: some View {
+        HStack(spacing: 0) {
+            ForEach(FrameValue.allCases) { value in
+                let manual = model.isManual(value)
+                Text(model.text(for: value))
+                    .lineLimit(1)
+                    .foregroundStyle(manual ? Palette.amber : Palette.signalRed)
+                    .opacity(model.isAdjustable(value) ? 1 : 0.5)
+                    .contentTransition(.numericText())
+                    .padding(.horizontal, 6)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+                    .gesture(adjustGesture(.value(value)))
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.4, maximumDistance: 8).onEnded { _ in
+                            touched()
+                            model.toggleAuto(value)
+                            adjusting = .value(value)
+                            scaleTick += 1
+                        }
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(value.title)
+                    .accessibilityValue(model.text(for: value) + (manual ? ", von Hand gesetzt" : ", automatisch"))
+                    .accessibilityAdjustableAction { direction in
+                        model.setIndex(model.index(for: value) + (direction == .increment ? 1 : -1), for: value)
+                    }
+                    .accessibilityAction(named: "Automatik umschalten") { model.toggleAuto(value) }
+            }
+        }
+        .font(.system(size: 12, weight: .medium).monospacedDigit())
+        .padding(.horizontal, 4)
+        .background(Palette.carbon.opacity(0.55))
+        .clipShape(Capsule())
+        .animation(Motion.quick, value: model.mode)
+    }
+
+    // MARK: - Verstellen per Wisch
+
+    private func title(_ target: Adjust) -> String {
+        switch target {
+        case .value(let value): value.title
+        case .torch: "Licht"
+        case .filter: "Filter"
+        }
+    }
+
+    private func labels(_ target: Adjust) -> [String] {
+        switch target {
+        case .value(let value): model.labels(for: value)
+        case .torch: (0...TorchLevel.steps).map { TorchLevel(step: $0).title }
+        case .filter: ColorFilter.allCases.map(\.title)
+        }
+    }
+
+    private func index(_ target: Adjust) -> Int {
+        switch target {
+        case .value(let value): model.index(for: value)
+        case .torch: model.torch.step
+        case .filter: ColorFilter.allCases.firstIndex(of: app.library.filter) ?? 0
+        }
+    }
+
+    private func isAdjustable(_ target: Adjust) -> Bool {
+        switch target {
+        case .value(let value): model.isAdjustable(value)
+        case .torch: model.capabilities?.hasTorch == true
+        case .filter: app.library.film.isMonochrome
+        }
+    }
+
+    private func setIndex(_ target: Adjust, _ index: Int) {
+        switch target {
+        case .value(let value):
+            model.setIndex(index, for: value)
+        case .torch:
+            model.setTorchStep(index)
+        case .filter:
+            guard ColorFilter.allCases.indices.contains(index) else { return }
+            app.library.selectFilter(ColorFilter.allCases[index])
+            model.haptics.detent()
+        }
+    }
+
+    private func tint(_ target: Adjust) -> Color {
+        switch target {
+        case .value(let value): model.isManual(value) ? Palette.amber : Palette.signalRed
+        case .torch: Palette.ivory
+        case .filter: app.library.filter == .neutral ? Palette.ivory : app.library.filter.tint
+        }
+    }
+
+    /// Die Skala folgt dem Finger wie ein Band: nach links ziehen holt den nächsten Wert in die Mitte.
+    private func adjustGesture(_ target: Adjust) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                touched()
+                if dragStart == nil || adjusting != target {
+                    if case .value(let frameValue) = target { model.beginAdjusting(frameValue) }
+                    guard isAdjustable(target) else { return }
+                    dragStart = index(target)
+                    adjusting = target
+                }
+                guard let start = dragStart else { return }
+                let count = labels(target).count
+                let position = min(max(CGFloat(start) - value.translation.width / 44, 0), CGFloat(max(count - 1, 0)))
+                let wanted = Int(position.rounded())
+                if wanted != index(target) { setIndex(target, wanted) }
+                scaleDrift = min(max(position - CGFloat(index(target)), -0.5), 0.5)
+            }
+            .onEnded { _ in
+                dragStart = nil
+                withAnimation(Motion.quick) { scaleDrift = 0 }
+                scaleTick += 1
+            }
+    }
+
+    /// Unter dem Leuchtrahmen, außerhalb des Bilds: links die Auflösung, rechts das Objektiv.
     private var tags: some View {
         HStack {
             TagLabel(text: focalText)
@@ -343,18 +442,9 @@ struct ViewfinderScreen: View {
     }
 
     private var focalText: String {
-        if let megapixels = model.megapixels {
-            return "\(model.focal.rawValue) mm · " + String(format: "%.1f MP", megapixels)
-        }
-        return "\(model.focal.rawValue) mm"
-    }
-
-    private var statusText: String? {
-        var parts: [String] = []
-        if model.manualFocus { parts.append("MF") }
-        let filter = app.library.effectiveFilter
-        if filter != .neutral { parts.append(filter.title) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        let size = model.megapixels.map { String(format: "%.1f MP", $0) } ?? ""
+        guard model.series else { return size }
+        return "Serie \(seriesCount)" + (size.isEmpty ? "" : " · " + size)
     }
 
     @ViewBuilder
@@ -396,14 +486,20 @@ struct ViewfinderScreen: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            Button { setPanel(true) } label: { Grabber() }
-                .accessibilityLabel("Technische Einstellungen einblenden")
+            Button { showSettings = true } label: { Grabber() }
+                .accessibilityLabel("Einstellungen")
                 .opacity(secondaryVisible ? 1 : 0)
 
             HStack(spacing: 0) {
-                TorchButton()
+                lamp
                 Spacer(minLength: 0)
-                FocalPicker(selection: Binding(get: { model.focal }, set: { model.focal = $0 }))
+                filterButton
+                Spacer(minLength: 0)
+                IconToggle(symbol: "square.stack.3d.down.right", isOn: model.series, label: "Serie") {
+                    model.series.toggle()
+                    seriesCount = 0
+                    model.haptics.detent()
+                }
                 Spacer(minLength: 0)
                 IconToggle(
                     symbol: "square.on.square", isOn: model.setup.dual,
@@ -413,62 +509,122 @@ struct ViewfinderScreen: View {
                 }
                 .opacity(model.capabilities?.supportsDualCapture == false ? 0.3 : 1)
             }
-            .padding(.horizontal, Spacing.s)
+            .padding(.horizontal, Spacing.l)
             .frame(height: Spacing.touch)
             .opacity(secondaryVisible ? 1 : 0)
             .allowsHitTesting(secondaryVisible)
 
-            ShutterButton(action: shoot)
+            ShutterButton(series: model.series, onDown: {
+                holding = true
+                startShooting()
+            }, onUp: { holding = false })
                 .frame(maxHeight: .infinity)
         }
         .contentShape(Rectangle())
-        .simultaneousGesture(panelDrag(opening: true))
+        .simultaneousGesture(
+            // Nach oben wischen öffnet die Einstellungen.
+            DragGesture(minimumDistance: 24).onEnded { value in
+                let y = value.predictedEndTranslation.height
+                if y < -90, abs(value.translation.height) > abs(value.translation.width) * 1.5 { showSettings = true }
+            }
+        )
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched() })
+    }
+
+    /// Dauerlicht: Tippen schaltet ein und aus, seitlich wischen dimmt in zehn Stufen wie an einem Drehregler.
+    private var lamp: some View {
+        let level = model.torch
+        return VStack(spacing: 3) {
+            Image(systemName: level == .off ? "flashlight.off.fill" : "flashlight.on.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(level == .off ? Palette.ivory.opacity(0.66) : Palette.carbon)
+                .frame(width: 36, height: 30)
+                .background(level == .off ? Color.clear : Palette.ivory)
+                .clipShape(Capsule())
+            HStack(spacing: 1.5) {
+                ForEach(1...TorchLevel.steps, id: \.self) { step in
+                    Capsule()
+                        .fill(step <= level.step ? Palette.ivory : Palette.ivory.opacity(0.22))
+                        .frame(width: 2, height: 4)
+                }
+            }
+        }
+        .frame(width: 56, height: Spacing.touch)
+        .contentShape(Rectangle())
+        .opacity(model.capabilities?.hasTorch == true ? 1 : 0.3)
+        .onTapGesture {
+            touched()
+            model.toggleTorch()
+        }
+        .gesture(adjustGesture(.torch))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Licht")
+        .accessibilityValue(level == .off ? "aus" : "Stufe \(level.step) von \(TorchLevel.steps)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAdjustableAction { direction in
+            model.setTorchStep(level.step + (direction == .increment ? 1 : -1))
+        }
+    }
+
+    /// Farbfilter für Schwarz-Weiß-Film: Tippen geht zum nächsten, seitlich wischen wählt auf der Skala.
+    private var filterButton: some View {
+        let filter = app.library.filter
+        let active = app.library.film.isMonochrome
+        return Circle()
+            .fill(filter.tint)
+            .frame(width: 16, height: 16)
+            .overlay(Circle().strokeBorder(Palette.ivory.opacity(0.35)))
+            .padding(5)
+            .overlay(Circle().strokeBorder(active && filter != .neutral ? Palette.ivory : .clear, lineWidth: 1.5))
+            .frame(width: 56, height: Spacing.touch)
+            .contentShape(Rectangle())
+            .opacity(active ? 1 : 0.3)
+            .onTapGesture {
+                touched()
+                guard active else {
+                    model.notice = "Farbfilter wirken nur mit Schwarz-Weiß-Film."
+                    return
+                }
+                let all = ColorFilter.allCases
+                setIndex(.filter, ((all.firstIndex(of: filter) ?? 0) + 1) % all.count)
+                adjusting = .filter
+                scaleTick += 1
+            }
+            .gesture(adjustGesture(.filter))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Farbfilter")
+            .accessibilityValue(active ? filter.title : "nur mit Schwarz-Weiß-Film")
+            .accessibilityAddTraits(.isButton)
     }
 
     // MARK: - Aktionen
 
-    private func shoot() {
-        guard app.tab == .camera, !app.filmDrawerOpen, model.phase == .running, !model.isCapturing else { return }
-        blackout = true
-        withAnimation(.easeOut(duration: 0.22).delay(0.06)) { blackout = false }
+    /// Nimmt auf. Einzeln springt die App danach ins Archiv auf das neue Bild. In der Serie bleibt sie im Sucher
+    /// und nimmt weiter auf, solange der Auslöser gehalten wird.
+    private func startShooting() {
+        guard app.tab == .camera, !app.filmDrawerOpen, model.phase == .running, !model.isCapturing, !shooting else { return }
+        shooting = true
         Task {
-            let known = Set(app.library.shots.map(\.id))
-            await model.capture()
-            // Nach der Aufnahme zeigt das Archiv das neue Bild; bei zwei Kameras das der gewählten.
-            app.tagPending()
-            guard app.tab == .camera, let shot = app.library.shots.first(where: { !known.contains($0.id) }) else { return }
-            withAnimation(Motion.settle) { app.openInArchive(shot) }
-        }
-    }
-
-    private func setPanel(_ open: Bool) {
-        withAnimation(Motion.settle) {
-            panelOpen = open
-            drag = 0
-        }
-    }
-
-    /// Das Panel folgt dem Finger und rastet beim Loslassen ein.
-    private func panelDrag(opening: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                let y = value.translation.height
-                // Nur senkrechte Bewegungen zählen, damit Einstellrad und Regler ungestört bleiben.
-                guard abs(y) > abs(value.translation.width) else { return }
-                let towardsTarget = opening ? (y < 0) : (y > 0)
-                if towardsTarget { drag = y }
-            }
-            .onEnded { value in
-                guard drag != 0 else { return }
-                let y = value.predictedEndTranslation.height
-                if opening {
-                    setPanel(y < -80)
-                } else {
-                    setPanel(!(y > 100))
+            defer { shooting = false }
+            repeat {
+                blackout = true
+                withAnimation(.easeOut(duration: 0.22).delay(0.06)) { blackout = false }
+                let known = Set(app.library.shots.map(\.id))
+                await model.capture()
+                app.tagPending()
+                // Bei zwei Kameras zählt das Bild der gewählten.
+                guard let shot = app.library.shots.first(where: { !known.contains($0.id) }) else { return }
+                guard model.series else {
+                    if app.tab == .camera {
+                        withAnimation(Motion.settle) { app.openInArchive(shot) }
+                    }
+                    return
                 }
-            }
+                seriesCount += 1
+            } while holding && model.series && app.tab == .camera
+        }
     }
+
 }
 
 /// Zeigt nach dem Wischen kurz den Namen des Objektivs und seine Stelle in der Reihe.
@@ -540,61 +696,6 @@ private struct FocusMark: View {
     }
 }
 
-/// Dauerlicht: Tippen schaltet ein und aus, langes Drücken wechselt die Helligkeit.
-private struct TorchButton: View {
-    @Environment(AppModel.self) private var app
-
-    private var model: CameraModel { app.camera }
-
-    var body: some View {
-        let level = model.torch
-        let available = model.capabilities?.hasTorch ?? false
-        VStack(spacing: 3) {
-            Image(systemName: level == .off ? "flashlight.off.fill" : "flashlight.on.fill")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(level == .off ? Palette.ivory.opacity(0.66) : Palette.carbon)
-                .frame(width: 36, height: 30)
-                .background(level == .off ? Color.clear : Palette.ivory)
-                .clipShape(Capsule())
-            HStack(spacing: 3) {
-                ForEach([TorchLevel.low, .medium, .full]) { step in
-                    Circle()
-                        .fill(level != .off && step.rawValue <= level.rawValue ? Palette.ivory : Palette.ivory.opacity(0.25))
-                        .frame(width: 3, height: 3)
-                }
-            }
-        }
-        .frame(width: Spacing.touch, height: Spacing.touch)
-        .contentShape(Rectangle())
-        .opacity(available ? 1 : 0.3)
-        .onTapGesture { model.toggleTorch() }
-        .onLongPressGesture(minimumDuration: 0.35) { model.setTorch(next(after: level)) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Licht")
-        .accessibilityValue(level.title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAdjustableAction { direction in
-            model.setTorch(direction == .increment ? next(after: level) : previous(before: level))
-        }
-    }
-
-    private func next(after level: TorchLevel) -> TorchLevel {
-        switch level {
-        case .off, .full: .low
-        case .low: .medium
-        case .medium: .full
-        }
-    }
-
-    private func previous(before level: TorchLevel) -> TorchLevel {
-        switch level {
-        case .off, .low: .off
-        case .medium: .low
-        case .full: .medium
-        }
-    }
-}
-
 /// Kleine Symboltaste mit Ein-Aus-Zustand.
 struct IconToggle: View {
     let symbol: String
@@ -619,46 +720,59 @@ struct IconToggle: View {
     }
 }
 
-/// Die Werte der Aufnahme unten im Leuchtrahmen: Zeit, ISO, Belichtungsmesser und Modus in einer Reihe,
-/// im Rot des Logos auf derselben grauen Platte wie Info-Icons und Kamerawechsel.
-private struct FrameReadout: View {
-    let duration: Double
-    let iso: Float
-    let offset: Double
-    let mode: ExposureMode
-    let status: String?
+/// Die Skala eines Werts: ein Band aus Stufen, der gewählte Wert steht in der Mitte über der Marke.
+private struct ValueScale: View {
+    let title: String
+    let labels: [String]
+    /// Stelle auf der Skala; zwischen zwei Stufen, solange der Finger zieht.
+    let position: CGFloat
+    let tint: Color
 
-    /// Der Belichtungsmesser zeichnet mit den Farben des Themas; hier ist alles rot.
-    private static let red = Theme(
-        body: Palette.carbon, panel: Palette.graphite, ink: Palette.signalRed, dim: Palette.signalRed,
-        line: Palette.signalRed.opacity(0.4), fill: Palette.signalRed.opacity(0.12)
-    )
+    private let cell: CGFloat = 50
 
     var body: some View {
-        HStack(spacing: 0) {
-            cell(ExposureFormat.shutter(duration))
-            cell("ISO " + ExposureFormat.iso(iso))
-            MeterView(offset: offset)
-                .padding(.horizontal, 7)
-            cell(mode.title)
-            if let status { cell(status) }
+        GeometryReader { proxy in
+            let mid = proxy.size.width / 2
+            let center = Int(position.rounded())
+            let last = max(0, min(labels.count - 1, center + 4))
+            let range = min(max(0, center - 4), last)...last
+            ZStack {
+                ForEach(Array(range), id: \.self) { index in
+                    if labels.indices.contains(index) {
+                        let distance = CGFloat(index) - position
+                        let selected = index == center
+                        Text(labels[index])
+                            .font(.system(size: 15, weight: selected ? .semibold : .medium).monospacedDigit())
+                            .foregroundStyle(selected ? tint : Palette.ivory)
+                            .opacity(Double(max(0, 1 - abs(distance) * 0.28)))
+                            .scaleEffect(selected ? 1.1 : 1)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .position(x: mid + distance * cell, y: proxy.size.height / 2 + 4)
+                    }
+                }
+                Text(title.uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1)
+                    .foregroundStyle(Palette.ivory.opacity(0.55))
+                    .position(x: mid, y: 9)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 14, height: 2)
+                    .position(x: mid, y: proxy.size.height - 5)
+            }
         }
-        .font(.system(size: 12, weight: .medium).monospacedDigit())
-        .foregroundStyle(Palette.signalRed)
-        .environment(\.theme, Self.red)
-        .frame(height: 28)
-        .padding(.horizontal, 3)
-        .background(Palette.carbon.opacity(0.55))
-        .clipShape(Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Belichtung")
-        .accessibilityValue("\(ExposureFormat.shutter(duration)), ISO \(ExposureFormat.iso(iso)), \(mode.title)")
-    }
-
-    private func cell(_ text: String) -> some View {
-        Text(text)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
+        .frame(height: 54)
+        .background(Palette.carbon.opacity(0.66))
+        .mask {
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16),
+                        .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
@@ -687,33 +801,6 @@ private struct GazeMark: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Blick")
         .accessibilityValue(state == .contact ? "in die Kamera" : (state == .away ? "an der Kamera vorbei" : "kein Gesicht erkannt"))
-    }
-}
-
-private struct FocalPicker: View {
-    @Binding var selection: FocalLength
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(FocalLength.allCases) { focal in
-                let selected = focal == selection
-                Button {
-                    selection = focal
-                } label: {
-                    Text("\(focal.rawValue)")
-                        .font(.system(size: 14, weight: selected ? .semibold : .medium).monospacedDigit())
-                        .foregroundStyle(selected ? theme.ink : theme.dim)
-                        .scaleEffect(selected ? 1.14 : 1)
-                        .frame(width: 48, height: Spacing.touch)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(focal.rawValue) Millimeter")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .animation(Motion.quick, value: selection)
     }
 }
 

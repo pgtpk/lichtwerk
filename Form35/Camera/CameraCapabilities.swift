@@ -127,19 +127,22 @@ struct CapturedPhoto: Sendable {
 }
 
 /// Helligkeitsstufen des Dauerlichts.
-enum TorchLevel: Float, CaseIterable, Identifiable, Sendable {
-    case off = 0, low = 0.25, medium = 0.5, full = 1
+/// Helligkeit des Dauerlichts in zehn Stufen; 0 ist aus.
+struct TorchLevel: Equatable, Sendable {
+    static let steps = 10
+    static let off = TorchLevel(step: 0)
+    static let full = TorchLevel(step: steps)
 
-    var id: Float { rawValue }
+    let step: Int
 
-    var title: String {
-        switch self {
-        case .off: "Aus"
-        case .low: "25 %"
-        case .medium: "50 %"
-        case .full: "100 %"
-        }
+    init(step: Int) {
+        self.step = min(max(step, 0), Self.steps)
     }
+
+    /// Anteil der vollen Helligkeit.
+    var fraction: Float { Float(step) / Float(Self.steps) }
+
+    var title: String { step == 0 ? "Aus" : "\(step)" }
 }
 
 enum CameraError: LocalizedError {

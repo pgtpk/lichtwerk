@@ -2,24 +2,38 @@
 import Observation
 import SwiftUI
 
+/// Wie belichtet wird. Ergibt sich daraus, welche Werte von Hand gesetzt sind.
 enum ExposureMode: String, CaseIterable, Identifiable, Sendable {
-    case auto, shutter, manual, classic
+    case auto, shutter, iso, manual
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .auto: "Auto"
-        case .shutter: "Zeit"
+        case .auto: "Automatik"
+        case .shutter: "Zeitvorwahl"
+        case .iso: "ISO-Vorwahl"
         case .manual: "Manuell"
-        case .classic: "Classic"
         }
     }
 }
 
-/// Welcher Wert am Einstellrad liegt.
-enum DialParameter: Sendable {
-    case shutter, iso, bias, aperture
+/// Die Werte, die im Leuchtrahmen stehen und dort eingestellt werden.
+enum FrameValue: String, CaseIterable, Identifiable, Sendable {
+    case shutter, iso, aperture, focal, bias, focus
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .shutter: "Belichtungszeit"
+        case .iso: "ISO"
+        case .aperture: "Blende"
+        case .focal: "Brennweite"
+        case .bias: "Belichtungskorrektur"
+        case .focus: "Fokus"
+        }
+    }
 }
 
 /// Zustand der Kamera für die Oberfläche. Lebt auf dem MainActor; die Session arbeitet auf ihrer eigenen Queue.
@@ -39,7 +53,11 @@ final class CameraModel {
     private(set) var reading = ExposureReading.zero
     private(set) var isCapturing = false
     private(set) var exposureBias: Double = 0
-    private(set) var mode: ExposureMode = .auto
+    /// Zeit und ISO lassen sich einzeln von Hand setzen; was nicht gesetzt ist, regelt die Kamera.
+    private(set) var shutterManual = false
+    private(set) var isoManual = false
+    /// Serie: Der Auslöser nimmt mehrere Bilder nacheinander auf, ohne danach ins Archiv zu springen.
+    var series = false
     private(set) var shutterIndex = 0
     private(set) var isoIndex = 0
     private(set) var manualFocus = false
@@ -53,7 +71,6 @@ final class CameraModel {
     /// Fortschritt einer laufenden Langzeitbelichtung: belichtete und geplante Einzelbilder.
     private(set) var longExposure: (done: Int, total: Int)?
     private var lastFocusChange = Date.distantPast
-    var dialParameter: DialParameter = .bias
     var focal: FocalLength = .f50
     /// Kurze Meldung für die Oberfläche; verschwindet von selbst.
     var notice: String?
@@ -176,8 +193,8 @@ final class CameraModel {
         guard phase == .running, !isCapturing else { return }
         pollTask?.cancel()
         // Belichtung und Fokus gehören zur Kamera; nach dem Wechsel gilt wieder die Automatik.
-        mode = .auto
-        dialParameter = .bias
+        shutterManual = false
+        isoManual = false
         manualFocus = false
         exposureBias = 0
         focal = .f50
@@ -190,6 +207,13 @@ final class CameraModel {
     /// Schaltet das Dauerlicht ein oder aus.
     func toggleTorch() {
         setTorch(torch == .off ? torchPreference : .off)
+    }
+
+    /// Stellt das Licht auf eine der zehn Stufen; 0 schaltet es aus.
+    func setTorchStep(_ step: Int) {
+        let level = TorchLevel(step: step)
+        guard level != torch else { return }
+        setTorch(level)
     }
 
     func setTorch(_ level: TorchLevel) {
@@ -224,71 +248,176 @@ final class CameraModel {
     var selectedShutter: Double { shutterSteps[min(shutterIndex, shutterSteps.count - 1)] }
 
     /// Zeiten, bei denen der Sucher stocken würde, wirken erst beim Auslösen. Bis dahin misst der Sucher automatisch.
-    var isShutterDeferred: Bool { mode != .auto && selectedShutter > 1.0 / 15 + 0.001 }
+    var isShutterDeferred: Bool { shutterManual && selectedShutter > 1.0 / 15 + 0.001 }
 
-    /// Was die Wertezeile als Zeit zeigt: die gewählte, wenn sie erst beim Auslösen gilt, sonst die gemessene.
-    var displayedShutter: Double { isShutterDeferred ? selectedShutter : reading.duration }
+    /// Was der Leuchtrahmen als Zeit zeigt: die gewählte, wenn sie von Hand gesetzt ist, sonst die gemessene.
+    var displayedShutter: Double { shutterManual ? selectedShutter : reading.duration }
 
-    var dialLabels: [String] {
-        switch dialParameter {
+    var selectedISO: Float { isoSteps[min(isoIndex, isoSteps.count - 1)] }
+
+    var mode: ExposureMode {
+        switch (shutterManual, isoManual) {
+        case (false, false): .auto
+        case (true, false): .shutter
+        case (false, true): .iso
+        case (true, true): .manual
+        }
+    }
+
+    /// Stufen der Fokusskala von nah bis fern.
+    static let focusSteps = 20
+
+    // MARK: - Werte im Leuchtrahmen
+
+    /// Was im Leuchtrahmen steht.
+    func text(for value: FrameValue) -> String {
+        switch value {
+        case .shutter: ExposureFormat.shutter(displayedShutter)
+        case .iso: "ISO " + ExposureFormat.iso(isoManual ? selectedISO : reading.iso)
+        case .aperture: ExposureFormat.aperture(library.aperture)
+        case .focal: "\(focal.rawValue) mm"
+        case .bias: ExposureFormat.stops(mode == .manual ? meterOffset : exposureBias)
+        case .focus: manualFocus ? "MF" : "AF"
+        }
+    }
+
+    /// Ob der Wert von Hand gesetzt ist. Dann steht er orange im Rahmen, sonst rot.
+    func isManual(_ value: FrameValue) -> Bool {
+        switch value {
+        case .shutter: shutterManual
+        case .iso: isoManual
+        case .aperture: library.aperture != LensProfile.referenceAperture
+        case .focal: focal != .f50
+        case .bias: mode != .manual && exposureBias != 0
+        case .focus: manualFocus
+        }
+    }
+
+    /// Die Stufen eines Werts, in der Reihenfolge der Skala.
+    func labels(for value: FrameValue) -> [String] {
+        switch value {
         case .shutter: shutterSteps.map(ExposureFormat.shutter)
         case .iso: isoSteps.map(ExposureFormat.iso)
-        case .bias: ExposureBias.values.map(ExposureFormat.stops)
         case .aperture: LensProfile.apertures.map(ExposureFormat.aperture)
+        case .focal: FocalLength.allCases.map { "\($0.rawValue)" }
+        case .bias: ExposureBias.values.map(ExposureFormat.stops)
+        case .focus: (0...Self.focusSteps).map { $0 == 0 ? "Nah" : ($0 == Self.focusSteps ? "Fern" : "\($0)") }
         }
     }
 
-    var dialIndex: Int {
-        switch dialParameter {
-        case .shutter: shutterIndex
-        case .iso: isoIndex
-        case .bias: nearestIndex(in: ExposureBias.values, to: exposureBias, logarithmic: false)
-        case .aperture: nearestIndex(in: LensProfile.apertures, to: library.aperture)
+    /// Die Stufe, auf der ein Wert steht. In der Automatik die Stufe, die der Messung am nächsten liegt.
+    func index(for value: FrameValue) -> Int {
+        switch value {
+        case .shutter:
+            shutterManual ? shutterIndex : nearestIndex(in: shutterSteps, to: reading.duration > 0 ? reading.duration : 1.0 / 125)
+        case .iso:
+            isoManual ? isoIndex : nearestIndex(in: isoSteps.map(Double.init), to: Double(reading.iso > 0 ? reading.iso : 400))
+        case .aperture:
+            nearestIndex(in: LensProfile.apertures, to: library.aperture)
+        case .focal:
+            FocalLength.allCases.firstIndex(of: focal) ?? 0
+        case .bias:
+            nearestIndex(in: ExposureBias.values, to: exposureBias, logarithmic: false)
+        case .focus:
+            Int(((manualFocus ? lensPosition : reading.lensPosition) * Float(Self.focusSteps)).rounded())
         }
     }
 
-    /// In manchen Modi stellt die Kamera den Wert selbst; dann ist das Rad gesperrt.
-    var isDialEnabled: Bool {
-        switch dialParameter {
-        case .shutter: mode != .auto
-        case .iso: mode == .manual
-        case .bias: mode == .auto || mode == .shutter
-        case .aperture: true
+    /// Ob sich der Wert gerade einstellen lässt.
+    func isAdjustable(_ value: FrameValue) -> Bool {
+        switch value {
+        case .shutter, .iso: capabilities?.supportsCustomExposure == true
+        case .bias: mode != .manual
+        case .focus: capabilities?.supportsManualFocus == true
+        case .aperture, .focal: true
         }
     }
 
-    func setMode(_ newMode: ExposureMode) {
-        guard capabilities?.supportsCustomExposure == true || newMode == .auto else {
-            notice = "Dieses Gerät erlaubt keine manuelle Belichtung."
+    /// Wer einen Wert anfasst, übernimmt ihn: Aus der Automatik wird die Stufe, die gerade gemessen wird.
+    func beginAdjusting(_ value: FrameValue) {
+        guard isAdjustable(value) else {
+            if value == .shutter || value == .iso { notice = "Dieses Gerät erlaubt keine manuelle Belichtung." }
+            if value == .focus { notice = "Dieses Gerät erlaubt keinen manuellen Fokus." }
             return
         }
-        mode = newMode
-        if newMode == .manual || newMode == .classic { setBias(0) }
-        if !isDialEnabled { dialParameter = newMode == .auto ? .bias : .shutter }
-        applyExposure()
+        switch value {
+        case .shutter where !shutterManual:
+            shutterIndex = index(for: .shutter)
+            shutterManual = true
+            exposureChanged()
+        case .iso where !isoManual:
+            isoIndex = index(for: .iso)
+            isoManual = true
+            exposureChanged()
+        case .focus where !manualFocus:
+            setManualFocus(true)
+        default:
+            break
+        }
     }
 
-    func setDialIndex(_ index: Int) {
-        guard isDialEnabled else { return }
-        switch dialParameter {
+    /// Setzt einen Wert auf eine Stufe seiner Skala.
+    func setIndex(_ index: Int, for value: FrameValue) {
+        guard isAdjustable(value), labels(for: value).indices.contains(index) else { return }
+        beginAdjusting(value)
+        guard index != self.index(for: value) else { return }
+        switch value {
         case .shutter:
-            guard shutterSteps.indices.contains(index), index != shutterIndex else { return }
             shutterIndex = index
             applyExposure()
         case .iso:
-            guard isoSteps.indices.contains(index), index != isoIndex else { return }
             isoIndex = index
             applyExposure()
-        case .bias:
-            guard ExposureBias.values.indices.contains(index) else { return }
-            guard ExposureBias.values[index] != exposureBias else { return }
-            setBias(ExposureBias.values[index])
         case .aperture:
-            guard LensProfile.apertures.indices.contains(index) else { return }
-            guard LensProfile.apertures[index] != library.aperture else { return }
             library.selectAperture(LensProfile.apertures[index])
+        case .focal:
+            focal = FocalLength.allCases[index]
+        case .bias:
+            setBias(ExposureBias.values[index])
+        case .focus:
+            setLensPosition(Float(index) / Float(Self.focusSteps))
         }
         haptics.detent()
+    }
+
+    /// Fester Druck auf einen Wert: zurück zur Automatik oder zum Ausgangswert, oder von dort in die Handeinstellung.
+    func toggleAuto(_ value: FrameValue) {
+        switch value {
+        case .shutter:
+            if shutterManual {
+                shutterManual = false
+                exposureChanged()
+            } else {
+                beginAdjusting(.shutter)
+            }
+        case .iso:
+            if isoManual {
+                isoManual = false
+                exposureChanged()
+            } else if isAdjustable(.iso) {
+                // Von Hand beginnt die ISO beim Nennwert des Films.
+                isoIndex = nearestIndex(in: isoSteps.map(Double.init), to: Double(library.film.iso))
+                isoManual = true
+                exposureChanged()
+            } else {
+                beginAdjusting(.iso)
+            }
+        case .aperture:
+            library.selectAperture(LensProfile.referenceAperture)
+        case .focal:
+            focal = .f50
+        case .bias:
+            if mode != .manual { setBias(0) }
+        case .focus:
+            setManualFocus(!manualFocus)
+        }
+        haptics.press()
+    }
+
+    private func exposureChanged() {
+        // Sind Zeit und ISO beide gesetzt, gibt es nichts mehr zu korrigieren.
+        if mode == .manual { setBias(0) }
+        applyExposure()
     }
 
     private func setBias(_ stops: Double) {
@@ -300,10 +429,9 @@ final class CameraModel {
         session.setExposureBias(Float(value))
     }
 
-    /// Überträgt Modus und Werte an die Kamera. Classic koppelt die Sensor-ISO an den Nennwert des Films.
+    /// Überträgt die Werte an die Kamera.
     func applyExposure() {
         guard phase == .running else { return }
-        let time = selectedShutter
         if isShutterDeferred {
             session.setExposure(.automatic)
             return
@@ -312,20 +440,33 @@ final class CameraModel {
         case .auto:
             session.setExposure(.automatic)
         case .shutter:
-            session.setExposure(.custom(duration: time, iso: nil))
+            session.setExposure(.custom(duration: selectedShutter, iso: nil))
+        case .iso:
+            session.setExposure(.custom(duration: meteredDuration(reading.duration), iso: selectedISO))
         case .manual:
-            session.setExposure(.custom(duration: time, iso: isoSteps[min(isoIndex, isoSteps.count - 1)]))
-        case .classic:
-            session.setExposure(.custom(duration: time, iso: Float(library.film.iso)))
+            session.setExposure(.custom(duration: selectedShutter, iso: selectedISO))
         }
     }
 
-    /// Zeitvorwahl: Die Kamera kennt sie nicht, deshalb führt die App die ISO der Messung nach.
+    /// Zeit für die ISO-Vorwahl: innerhalb dessen, was die Kamera kann, und nie so lang, dass der Sucher stockt.
+    private func meteredDuration(_ wanted: Double) -> Double {
+        let shortest = shutterSteps.min() ?? 1.0 / 8000
+        return min(max(wanted > 0 ? wanted : 1.0 / 125, shortest), 1.0 / 15)
+    }
+
+    /// Zeit- und ISO-Vorwahl kennt die Kamera nicht. Die App führt deshalb den freien Wert der Messung nach.
     private func followMeter() {
-        guard mode == .shutter, !isShutterDeferred, longExposure == nil, reading.iso > 0 else { return }
+        guard !isShutterDeferred, longExposure == nil, reading.iso > 0 else { return }
         let error = Double(reading.offset) - exposureBias
         guard abs(error) > 0.15 else { return }
-        session.setExposure(.custom(duration: selectedShutter, iso: reading.iso * Float(pow(2, -error * 0.7))))
+        switch mode {
+        case .shutter:
+            session.setExposure(.custom(duration: selectedShutter, iso: reading.iso * Float(pow(2, -error * 0.7))))
+        case .iso:
+            session.setExposure(.custom(duration: meteredDuration(reading.duration * pow(2, -error * 0.7)), iso: selectedISO))
+        default:
+            break
+        }
     }
 
     // MARK: - Fokus
@@ -375,7 +516,7 @@ final class CameraModel {
         case .focalIndex(let index):
             if FocalLength.allCases.indices.contains(index) { focal = FocalLength.allCases[index] }
         case .bias(let value):
-            if mode == .auto || mode == .shutter { setBias(Double(value)) }
+            if mode != .manual { setBias(Double(value)) }
         }
     }
 
@@ -449,11 +590,7 @@ final class CameraModel {
 
     /// Lange Zeit: Die Belichtung wird erst jetzt umgestellt und danach wieder dem Sucher überlassen.
     private func captureDeferred() async throws -> CapturedPhoto {
-        let iso: Float? = switch mode {
-        case .manual: isoSteps[min(isoIndex, isoSteps.count - 1)]
-        case .classic: Float(library.film.iso)
-        default: nil
-        }
+        let iso: Float? = isoManual ? selectedISO : nil
         longExposure = (0, capabilities?.frameCount(for: selectedShutter) ?? 1)
         defer {
             longExposure = nil

@@ -148,6 +148,9 @@ enum Pref {
     static let showCoordinates = "form35.info.coordinates"
     static let stampOnExport = "form35.export.stamp"
     static let dim = "form35.dim"
+    static let grid = "form35.finder.grid"
+    static let peaking = "form35.finder.peaking"
+    static let zebra = "form35.finder.zebra"
 
     static let delays: [Double] = [2, 3, 5, 10]
 

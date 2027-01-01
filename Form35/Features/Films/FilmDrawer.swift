@@ -81,13 +81,6 @@ struct FilmDrawer: View {
                     rows(mono, offset: 0)
                     rows(color, offset: mono.count)
                         .padding(.top, Spacing.s)
-
-                    if library.film.isMonochrome {
-                        FilterRow(selection: library.filter) { library.selectFilter($0) }
-                            .padding(.horizontal, 12)
-                            .padding(.top, Spacing.s)
-                            .transition(.opacity)
-                    }
                 }
                 .padding(.top, Spacing.xs)
                 .padding(.bottom, insets.bottom + 20)
@@ -149,40 +142,11 @@ private struct FilmRow: View {
     }
 }
 
-/// Farbfilter als sechs Punkte in der Farbe des Filters.
-private struct FilterRow: View {
-    let selection: ColorFilter
-    let select: (ColorFilter) -> Void
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(ColorFilter.allCases) { filter in
-                let selected = filter == selection
-                Button {
-                    withAnimation(Motion.quick) { select(filter) }
-                } label: {
-                    Circle()
-                        .fill(Self.color(filter))
-                        .frame(width: 16, height: 16)
-                        .overlay(Circle().strokeBorder(Palette.ivory.opacity(0.2)))
-                        .padding(5)
-                        .overlay(Circle().strokeBorder(selected ? Palette.signalRed : .clear, lineWidth: 1.5))
-                        .frame(maxWidth: .infinity, minHeight: Spacing.touch)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel("Filter \(filter.title)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-    }
-
+extension ColorFilter {
     /// Die Farbe des Glasfilters, aus seinen Kanalgewichten.
-    static func color(_ filter: ColorFilter) -> Color {
-        let weights = filter.weights
+    var tint: Color {
         let peak = max(weights.max() ?? 1, 0.001)
-        return filter == .neutral
+        return self == .neutral
             ? Color(hex: 0xA6A7A2)
             : Color(.sRGB, red: weights[0] / peak, green: weights[1] / peak, blue: weights[2] / peak, opacity: 1)
     }
