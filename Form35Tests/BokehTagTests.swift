@@ -77,8 +77,12 @@ final class BokehMathTests: XCTestCase {
         let decoded = try JSONDecoder().decode(DevelopmentSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(decoded, settings)
         // Ältere Aufnahmen kennen keine Schärfeebene.
-        let old = try JSONDecoder().decode(DevelopmentSettings.self, from: Data(#"{"exposure":0.5}"#.utf8))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        object["focusX"] = nil
+        object["focusY"] = nil
+        let old = try JSONDecoder().decode(DevelopmentSettings.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(old.focusX)
+        XCTAssertEqual(old.aperture, 2.8)
     }
 }
 

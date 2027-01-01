@@ -108,7 +108,7 @@ final class GazeTests: XCTestCase {
 final class VisionVocabularyTests: XCTestCase {
     /// Schreibt die Begriffe der Bilderkennung ins Protokoll, damit die Übersetzung auf echten Namen beruht.
     func testPrintKnownIdentifiers() {
-        let identifiers = Tagger.knownIdentifiers()
+        let identifiers = Tagger.knownIdentifiers().sorted().filter { $0 < "gymnastics" }
         print("F35-VOCAB-COUNT \(identifiers.count)")
         for chunk in stride(from: 0, to: identifiers.count, by: 40) {
             print("F35-VOCAB " + identifiers[chunk..<min(chunk + 40, identifiers.count)].joined(separator: ","))
