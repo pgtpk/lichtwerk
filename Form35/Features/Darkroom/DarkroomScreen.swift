@@ -28,6 +28,8 @@ struct DarkroomScreen: View {
     @State private var lastPaint = Date.distantPast
     /// Ausschnitt: der Stand, von dem eine Geste ausgeht.
     @State private var reframeStart: Reframe?
+    /// Die App liest gerade das Bild, um den Ausschnitt vorzuschlagen.
+    @State private var analysing = false
     /// iPad im Querformat: Seitenleiste mit allen Reglern, und die Helligkeitsverteilung des Bilds.
     @State private var inspectorOpen = true
     @State private var histogram: [Double] = []
@@ -221,8 +223,12 @@ struct DarkroomScreen: View {
                                 let start = reframeStart ?? shot.settings.reframe ?? Reframe()
                                 reframeStart = start
                                 var next = start
-                                next.x = start.x - Double(value.translation.width / rect.width) * 2.4
-                                next.y = start.y - Double(value.translation.height / rect.height) * 2.4
+                                // Nach einer Vierteldrehung zeigt „rechts“ im Bild in eine andere Richtung der Aufnahme.
+                                let move = start.sourceDirection(
+                                    dx: Double(value.translation.width / rect.width), dy: Double(value.translation.height / rect.height)
+                                )
+                                next.x = start.x - move.x * 2.4
+                                next.y = start.y - move.y * 2.4
                                 setReframe(next.clamped)
                             }
                             .onEnded { _ in
@@ -349,7 +355,8 @@ struct DarkroomScreen: View {
                     }
                     .padding(.horizontal, 20)
                 case .frame:
-                    rotationRuler(shot)
+                    frameControls(shot)
+                        .padding(.horizontal, Spacing.xs)
                 case .light:
                     ScrollView(.horizontal, showsIndicators: false) {
                         lightControls
@@ -426,7 +433,7 @@ struct DarkroomScreen: View {
     private func detail(for shot: ShotRecord) -> String {
         switch tool {
         case .bokeh: "Ins Bild tippen setzt die Schärfe"
-        case .frame: shot.settings.reframe.map { String(format: "%.1f× · %+.1f°", $0.zoom, $0.rotation) } ?? "Ziehen und mit zwei Fingern vergrößern"
+        case .frame: shot.settings.reframe.map { String(format: "%.1f× · %+.1f°", $0.zoom, $0.rotation + Double($0.quarter) * 90) } ?? "Ziehen und mit zwei Fingern vergrößern"
         case .light: "Mit Stift oder Finger ins Bild malen"
         case .filter: shot.settings.filter.title
         case .history: "Stand \(position + 1) von \(history.count)"
@@ -548,13 +555,7 @@ struct DarkroomScreen: View {
 
                 ForEach(library.recipes) { recipe in
                     Button(recipe.name) {
-                        let kept = shot.settings
-                        change {
-                            $0 = recipe.settings
-                            $0.aperture = kept.aperture
-                            $0.focusX = kept.focusX
-                            $0.focusY = kept.focusY
-                        }
+                        change { $0 = $0.applying(recipe.settings) }
                         commit(recipe.name)
                     }
                     .font(Typography.control)
@@ -661,6 +662,69 @@ struct DarkroomScreen: View {
         change { $0.reframe = frame.isIdentity ? nil : frame }
     }
 
+    /// Ausschnitt: Vierteldrehung, feine Drehung am Lineal, dazu zwei Vorschläge, die das Bild selbst liest.
+    private func frameControls(_ shot: ShotRecord) -> some View {
+        HStack(spacing: 0) {
+            iconButton("rotate.right", label: "Um 90 Grad drehen", enabled: true) {
+                setReframe((shot.settings.reframe ?? Reframe()).turned)
+                app.camera.haptics.detent()
+                commit("Gedreht")
+            }
+            rotationRuler(shot)
+            iconButton("level", label: "Gerade ausrichten", enabled: !analysing) { straighten() }
+            iconButton("crop", label: "Auf das Motiv zuschneiden", enabled: !analysing) { frameSubject() }
+        }
+        .opacity(analysing ? 0.6 : 1)
+        .animation(Motion.fade, value: analysing)
+    }
+
+    /// Liest die Schieflage an Horizont und Kanten und dreht das Bild gerade.
+    private func straighten() {
+        guard let shot, let developer = app.developer else { return }
+        analysing = true
+        Task {
+            let plain = await developer.analysisImage(for: shot)
+            let tilt = await Task.detached(priority: .userInitiated) { plain.flatMap { FrameAnalyzer.tilt(of: $0.cgImage) } }.value
+            analysing = false
+            guard self.shot?.id == shot.id else { return }
+            guard let tilt else {
+                library.notice = "Keine klare Linie zum Ausrichten gefunden."
+                return
+            }
+            var frame = self.shot?.settings.reframe ?? Reframe()
+            let rotation = (tilt * 2).rounded() / 2
+            guard rotation != frame.rotation else {
+                library.notice = "Das Bild steht schon gerade."
+                return
+            }
+            frame.rotation = rotation
+            withAnimation(Motion.settle) { setReframe(frame.clamped) }
+            app.camera.haptics.detent()
+            commit(String(format: "Ausgerichtet %+.1f°", rotation))
+        }
+    }
+
+    /// Sucht das Motiv und legt den Ausschnitt mit etwas Luft darum.
+    private func frameSubject() {
+        guard let shot, let developer = app.developer, let session else { return }
+        let aspect = Double(session.width) / Double(max(session.height, 1))
+        analysing = true
+        Task {
+            let plain = await developer.analysisImage(for: shot)
+            let subject = await Task.detached(priority: .userInitiated) { plain.flatMap { FrameAnalyzer.subject(in: $0.cgImage) } }.value
+            analysing = false
+            guard self.shot?.id == shot.id else { return }
+            let current = self.shot?.settings.reframe ?? Reframe()
+            guard let subject, let frame = ReframeMath.framing(subject: subject, keeping: current, aspect: aspect) else {
+                library.notice = subject == nil ? "Kein Motiv gefunden, auf das sich zuschneiden ließe." : "Das Motiv füllt das Bild bereits."
+                return
+            }
+            withAnimation(Motion.settle) { setReframe(frame) }
+            app.camera.haptics.detent()
+            commit("Auf das Motiv zugeschnitten")
+        }
+    }
+
     /// Drehung am Lineal, in halben Grad.
     private func rotationRuler(_ shot: ShotRecord) -> some View {
         let rotation = shot.settings.reframe?.rotation ?? 0
@@ -747,7 +811,7 @@ struct DarkroomScreen: View {
                 pictureToolPicker(shot)
                 switch tool {
                 case .frame:
-                    rotationRuler(shot).frame(height: 56)
+                    frameControls(shot).frame(height: 56)
                 case .light:
                     ScrollView(.horizontal, showsIndicators: false) { lightControls }
                 case .bokeh:

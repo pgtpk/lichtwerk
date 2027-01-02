@@ -32,6 +32,18 @@ struct DevelopmentSettings: Codable, Hashable, Sendable {
     var cleared: DevelopmentSettings {
         DevelopmentSettings(filter: filter, aperture: aperture, focusX: focusX, focusY: focusY)
     }
+
+    /// Ein Rezept auf diese Aufnahme: Es bringt den Look mit. Was zum einzelnen Bild gehört
+    /// (Blende, Schärfeebene, Ausschnitt, gemaltes Licht), bleibt.
+    func applying(_ recipe: DevelopmentSettings) -> DevelopmentSettings {
+        var next = recipe
+        next.aperture = aperture
+        next.focusX = focusX
+        next.focusY = focusY
+        next.reframe = reframe
+        next.light = light
+        return next
+    }
 }
 
 /// Die Regler der Dunkelkammer.

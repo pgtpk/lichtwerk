@@ -20,6 +20,9 @@ struct ArchiveScreen: View {
     @State private var selecting = false
     @State private var picked: Set<UUID> = []
     @State private var confirmDeletePicked = false
+    /// Rezept, das auf die Auswahl angewendet werden soll; wartet auf die Bestätigung.
+    @State private var pendingRecipe: Recipe?
+    @AppStorage("form35.export.original") private var withOriginal = false
     @State private var progress: String?
     /// Bilder je Reihe in der Übersicht.
     @AppStorage("form35.archive.columns") private var columns = 4
@@ -103,6 +106,17 @@ struct ArchiveScreen: View {
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text("Originale und Entwicklungen werden endgültig entfernt.")
+        }
+        .confirmationDialog(
+            pendingRecipe.map { "„\($0.name)“ auf \(picked.count == 1 ? "1 Aufnahme" : "\(picked.count) Aufnahmen") anwenden?" } ?? "",
+            isPresented: Binding(get: { pendingRecipe != nil }, set: { if !$0 { pendingRecipe = nil } }), titleVisibility: .visible
+        ) {
+            Button("Anwenden") {
+                if let recipe = pendingRecipe { applyRecipe(recipe) }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Die Entwicklung der Aufnahmen wird ersetzt. Ausschnitt, gemaltes Licht und Blende bleiben, die Originale ohnehin.")
         }
         .onChange(of: app.archiveShotID) { _, id in
             if let id { selection = id }
@@ -218,9 +232,9 @@ struct ArchiveScreen: View {
                     ForEach(ExportFormat.allCases) { format in
                         Button(format.title) { export(shot, format: format) }
                     }
-                    Button("Original") {
-                        if let url = app.originalURL(for: shot) { share = ShareItem(url: url) }
-                    }
+                    Button("Nur das Original") { exportOriginal(shot) }
+                    Divider()
+                    Toggle("Original beilegen", isOn: $withOriginal)
                 } label: {
                     Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
                         .font(.system(size: 19, weight: .regular))
@@ -517,6 +531,23 @@ struct ArchiveScreen: View {
         app.archiveGrid = false
     }
 
+    private var allPicked: Bool {
+        let visible = overviewShots
+        return !visible.isEmpty && visible.allSatisfy { picked.contains($0.id) }
+    }
+
+    private func applyRecipe(_ recipe: Recipe) {
+        let ids = picked
+        busy = true
+        Task {
+            let count = await library.apply(recipe, to: ids)
+            busy = false
+            app.camera.haptics.detent()
+            library.notice = count == 1 ? "„\(recipe.name)“ auf 1 Aufnahme angewendet." : "„\(recipe.name)“ auf \(count) Aufnahmen angewendet."
+            withAnimation(Motion.quick) { endSelecting() }
+        }
+    }
+
     private func endSelecting() {
         selecting = false
         picked = []
@@ -619,6 +650,15 @@ struct ArchiveScreen: View {
                 }
                 .lineLimit(1)
                 Spacer()
+                // Alles, was gerade zu sehen ist: das geöffnete Album, der Zeitraum, die Suche.
+                Button(allPicked ? "Keine" : "Alle") {
+                    app.camera.haptics.detent()
+                    picked = allPicked ? [] : Set(overviewShots.map(\.id))
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(theme.ink)
+                .frame(minWidth: Spacing.touch, minHeight: Spacing.touch)
+                .padding(.trailing, Spacing.xs)
                 Button("Fertig") { finishSelecting() }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.ink)
@@ -858,6 +898,21 @@ struct ArchiveScreen: View {
             }
             .accessibilityLabel("Gewählte Aufnahmen einem Album zuteilen")
             Spacer()
+            if !library.recipes.isEmpty {
+                // Ein Rezept aus dem Darkroom auf alle gewählten Aufnahmen.
+                Menu {
+                    ForEach(library.recipes) { recipe in
+                        Button(recipe.name) { pendingRecipe = recipe }
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 19, weight: .regular))
+                        .frame(width: 64, height: Spacing.touch)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Rezept auf die gewählten Aufnahmen anwenden")
+                Spacer()
+            }
             if AppModel.isPad {
                 Button {
                     comparing = library.shots.filter { picked.contains($0.id) }
@@ -877,6 +932,7 @@ struct ArchiveScreen: View {
                 ForEach(ExportFormat.allCases) { format in
                     Button(format.title) { sharePicked(format: format) }
                 }
+                Toggle("Original beilegen", isOn: $withOriginal)
                 Divider()
                 Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
                 Button("Kontaktbogen als PDF") { exportSheet(pdf: true) }
@@ -919,17 +975,26 @@ struct ArchiveScreen: View {
         busy = true
         Task {
             var urls: [URL] = []
+            var exported = 0
+            var missingOriginals = 0
             for (index, shot) in shots.enumerated() {
                 progress = "\(index + 1) / \(shots.count)"
-                if let url = await app.exportFile(shot, format: format) { urls.append(url) }
+                guard let url = await app.exportFile(shot, format: format) else { continue }
+                urls.append(url)
+                exported += 1
+                if withOriginal {
+                    if let original = await app.originalFile(shot) { urls.append(original) } else { missingOriginals += 1 }
+                }
             }
             busy = false
             progress = nil
             if urls.isEmpty {
                 library.notice = "Der Export ist fehlgeschlagen. Die Aufnahmen sind unverändert vorhanden."
             } else {
-                if urls.count < shots.count {
-                    library.notice = "\(shots.count - urls.count) Aufnahmen ließen sich nicht exportieren."
+                if exported < shots.count {
+                    library.notice = "\(shots.count - exported) Aufnahmen ließen sich nicht exportieren."
+                } else if missingOriginals > 0 {
+                    library.notice = missingOriginals == 1 ? "1 Original ließ sich nicht beilegen." : "\(missingOriginals) Originale ließen sich nicht beilegen."
                 }
                 share = ShareItem(urls: urls)
             }
@@ -976,11 +1041,26 @@ struct ArchiveScreen: View {
         busy = true
         Task {
             let url = await app.exportFile(shot, format: format)
+            let original = withOriginal && url != nil ? await app.originalFile(shot) : nil
+            busy = false
+            if let url {
+                share = ShareItem(urls: [url] + (original.map { [$0] } ?? []))
+                if withOriginal, original == nil { library.notice = "Das Original ließ sich nicht beilegen." }
+            } else {
+                library.notice = "Der Export ist fehlgeschlagen. Die Aufnahme ist unverändert vorhanden."
+            }
+        }
+    }
+
+    private func exportOriginal(_ shot: ShotRecord) {
+        busy = true
+        Task {
+            let url = await app.originalFile(shot)
             busy = false
             if let url {
                 share = ShareItem(url: url)
             } else {
-                library.notice = "Der Export ist fehlgeschlagen. Die Aufnahme ist unverändert vorhanden."
+                library.notice = "Das Original ließ sich nicht laden."
             }
         }
     }

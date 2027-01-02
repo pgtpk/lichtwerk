@@ -26,6 +26,12 @@ enum Exporter {
         String(format: "form35-r%03d-%02d.%@", roll?.number ?? 0, shot.frameNumber, format.fileExtension)
     }
 
+    /// Name des beigelegten Originals: wie die entwickelte Datei, mit dem Zusatz „original“.
+    static func originalFileName(shot: ShotRecord, roll: Roll?) -> String {
+        let fileExtension = (shot.originalFile as NSString).pathExtension
+        return String(format: "form35-r%03d-%02d-original.%@", roll?.number ?? 0, shot.frameNumber, fileExtension.isEmpty ? "heic" : fileExtension)
+    }
+
     static func metadata(shot: ShotRecord, film: FilmProfile, lens: LensProfile) -> [CFString: Any] {
         var exif: [CFString: Any] = [
             kCGImagePropertyExifFocalLenIn35mmFilm: shot.focalLength,

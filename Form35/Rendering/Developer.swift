@@ -79,12 +79,6 @@ final class Developer: Sendable {
         let lens = before ? LensProfile.neutral : profiles.lens(shot.lensID)
         let settings = before ? DevelopmentSettings.neutral : shot.settings
         return await Task.detached(priority: .userInitiated) {
-            var view = RenderView.still(
-                outputSize: CGSize(width: session.width, height: session.height),
-                sourceWidth: session.width
-            )
-            view.bypass = before
-            let uniforms = FilmMath.uniforms(film: film, lens: lens, settings: settings, seed: shot.seed, view: view)
             var source = session.source
             // Erst das Objektiv mit seiner Schärfentiefe, dann der Film.
             if !before, let map = session.depthMap, let depth = session.depth {
@@ -101,15 +95,32 @@ final class Developer: Sendable {
             // Dann der Ausschnitt: Gemaltes Licht bezieht sich auf das Bild, wie es danach steht.
             if !before, let frame = settings.reframe, !frame.isIdentity {
                 let aspect = Double(session.width) / Double(max(session.height, 1))
-                source = renderer.reframe(source: source, uniforms: ReframeMath.uniforms(frame, aspect: aspect)) ?? source
+                source = renderer.reframe(
+                    source: source, uniforms: ReframeMath.uniforms(frame, aspect: aspect), swapsSides: frame.swapsSides
+                ) ?? source
             }
             // Danach das gemalte Licht, dann der Film.
             if !before, let mask = settings.light, !mask.isNeutral {
                 source = renderer.light(source: source, mask: mask) ?? source
             }
-            return renderer.render(source: source, uniforms: uniforms, width: session.width, height: session.height)
+            // Nach einer Vierteldrehung steht das Bild quer; der Film rechnet in der neuen Lage.
+            var view = RenderView.still(
+                outputSize: CGSize(width: source.width, height: source.height),
+                sourceWidth: session.width
+            )
+            view.bypass = before
+            let uniforms = FilmMath.uniforms(film: film, lens: lens, settings: settings, seed: shot.seed, view: view)
+            return renderer.render(source: source, uniforms: uniforms, width: source.width, height: source.height)
                 .map(SendableImage.init(cgImage:))
         }.value
+    }
+
+    /// Die Aufnahme klein und ohne Ausschnitt und gemaltes Licht: die Vorlage, an der der Ausschnitt vorgeschlagen wird.
+    func analysisImage(for shot: ShotRecord) async -> SendableImage? {
+        var plain = shot
+        plain.settings.reframe = nil
+        plain.settings.light = nil
+        return await image(for: plain, maxLongSide: 512)
     }
 
     /// Lädt und entwickelt in einem Schritt, für Miniaturen und Export.

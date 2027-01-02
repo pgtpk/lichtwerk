@@ -174,6 +174,19 @@ final class Library {
         await update(current)
     }
 
+    /// Wendet ein Rezept auf mehrere Aufnahmen an. Gibt zurück, wie viele sich dadurch geändert haben.
+    @discardableResult
+    func apply(_ recipe: Recipe, to ids: Set<UUID>) async -> Int {
+        var changed = 0
+        for shot in shots where ids.contains(shot.id) {
+            let next = shot.settings.applying(recipe.settings)
+            guard next != shot.settings else { continue }
+            await updateSettings(of: shot.id, to: next)
+            changed += 1
+        }
+        return changed
+    }
+
     // MARK: - Alben
 
     /// Legt ein Album an und gibt seinen Namen zurück. Gibt es den Namen schon, bleibt es bei dem vorhandenen.

@@ -14,15 +14,40 @@ struct Reframe: Codable, Hashable, Sendable {
     var y = 0.0
     /// Drehung in Grad, im Uhrzeigersinn.
     var rotation = 0.0
+    /// Vierteldrehungen im Uhrzeigersinn. Fehlt in älteren Aufnahmen und heißt dann: keine.
+    var turns: Int?
 
-    var isIdentity: Bool { zoom == 1 && x == 0 && y == 0 && rotation == 0 }
+    /// Vierteldrehungen, 0…3.
+    var quarter: Int { (((turns ?? 0) % 4) + 4) % 4 }
+    /// Ob das Bild nach dem Drehen quer statt hoch steht (oder umgekehrt).
+    var swapsSides: Bool { quarter % 2 == 1 }
+
+    var isIdentity: Bool { zoom == 1 && x == 0 && y == 0 && rotation == 0 && quarter == 0 }
 
     var clamped: Reframe {
         Reframe(
             zoom: min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound),
             x: min(max(x, -1), 1), y: min(max(y, -1), 1),
-            rotation: min(max(rotation, Self.rotationRange.lowerBound), Self.rotationRange.upperBound)
+            rotation: min(max(rotation, Self.rotationRange.lowerBound), Self.rotationRange.upperBound),
+            turns: quarter == 0 ? nil : quarter
         )
+    }
+
+    /// Um eine Vierteldrehung im Uhrzeigersinn weiter.
+    var turned: Reframe {
+        var next = self
+        next.turns = (quarter + 1) % 4
+        return next.clamped
+    }
+
+    /// Eine Bewegung im gezeigten Bild, umgerechnet in die Richtung des ungedrehten Bilds.
+    func sourceDirection(dx: Double, dy: Double) -> (x: Double, y: Double) {
+        switch quarter {
+        case 1: (dy, -dx)
+        case 2: (-dx, -dy)
+        case 3: (-dy, dx)
+        default: (dx, dy)
+        }
     }
 }
 
@@ -48,7 +73,16 @@ enum ReframeMath {
         return cos(angle) + max(aspect, 1 / aspect) * sin(angle)
     }
 
-    /// Die Abbildung für einen Ausschnitt. `aspect` ist Breite durch Höhe des Bilds.
+    /// Spielraum zum Verschieben: der Teil der Quelle, den der (gedrehte) Ausschnitt nicht belegt.
+    static func slack(zoom: Double, rotation: Double, aspect: Double) -> (x: Double, y: Double) {
+        let angle = rotation * .pi / 180
+        let scale = 1 / (zoom * cover(rotation: rotation, aspect: aspect))
+        let c = abs(cos(angle))
+        let s = abs(sin(angle))
+        return (max(1 - (aspect * c + s) * scale / aspect, 0), max(1 - (aspect * s + c) * scale, 0))
+    }
+
+    /// Die Abbildung für einen Ausschnitt. `aspect` ist Breite durch Höhe des ungedrehten Bilds.
     /// Der Ausschnitt bleibt immer vollständig im Bild, wie weit er auch verschoben wird.
     static func uniforms(_ raw: Reframe, aspect: Double) -> ReframeUniforms {
         let frame = raw.clamped
@@ -56,18 +90,53 @@ enum ReframeMath {
         let scale = 1 / (frame.zoom * cover(rotation: frame.rotation, aspect: aspect))
         let c = cos(angle)
         let s = sin(angle)
-        // Ausdehnung des gedrehten Ausschnitts in der Quelle; der Rest ist Spielraum zum Verschieben.
-        let extentX = (aspect * abs(c) + abs(s)) * scale / aspect
-        let extentY = (aspect * abs(s) + abs(c)) * scale
-        let ox = frame.x * max(1 - extentX, 0) / 2
-        let oy = frame.y * max(1 - extentY, 0) / 2
+        let room = slack(zoom: frame.zoom, rotation: frame.rotation, aspect: aspect)
+        let ox = frame.x * room.x / 2
+        let oy = frame.y * room.y / 2
+        let m00 = c * scale
+        let m01 = -s * scale / aspect
+        let m10 = aspect * s * scale
+        let m11 = c * scale
+        let tx = 0.5 + ox - 0.5 * c * scale + 0.5 * s * scale / aspect
+        let ty = 0.5 + oy - 0.5 * aspect * s * scale - 0.5 * c * scale
+        // Die Vierteldrehung kommt zuletzt: Sie vertauscht nur, welche Ecke der Ausgabe wohin schaut.
+        let m: (Double, Double, Double, Double)
+        let t: (Double, Double)
+        switch frame.quarter {
+        case 1:
+            m = (-m01, m00, -m11, m10)
+            t = (tx + m01, ty + m11)
+        case 2:
+            m = (-m00, -m01, -m10, -m11)
+            t = (tx + m00 + m01, ty + m10 + m11)
+        case 3:
+            m = (m01, -m00, m11, -m10)
+            t = (tx + m00, ty + m10)
+        default:
+            m = (m00, m01, m10, m11)
+            t = (tx, ty)
+        }
         return ReframeUniforms(
-            m: SIMD4(Float(c * scale), Float(-s * scale / aspect), Float(aspect * s * scale), Float(c * scale)),
-            t: SIMD4(
-                Float(0.5 + ox - 0.5 * c * scale + 0.5 * s * scale / aspect),
-                Float(0.5 + oy - 0.5 * aspect * s * scale - 0.5 * c * scale), 0, 0
-            )
+            m: SIMD4(Float(m.0), Float(m.1), Float(m.2), Float(m.3)),
+            t: SIMD4(Float(t.0), Float(t.1), 0, 0)
         )
+    }
+
+    /// Ein Ausschnitt, der ein Motiv mit etwas Luft fasst. `subject` liegt im ungedrehten Bild, 0…1, Ursprung oben links.
+    /// `nil`, wenn das Motiv das Bild schon füllt.
+    static func framing(subject: CGRect, keeping current: Reframe, aspect: Double, margin: Double = 0.16) -> Reframe? {
+        let box = subject.standardized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard box.width > 0.02, box.height > 0.02 else { return nil }
+        let wanted = min(1, max(Double(box.width), Double(box.height)) * (1 + 2 * margin))
+        let turn = cover(rotation: current.rotation, aspect: aspect)
+        let zoom = min(max(1 / (wanted * turn), Reframe.zoomRange.lowerBound), Reframe.zoomRange.upperBound)
+        guard zoom >= 1.08 else { return nil }
+        let room = slack(zoom: zoom, rotation: current.rotation, aspect: aspect)
+        var next = current
+        next.zoom = zoom
+        next.x = room.x > 0 ? (Double(box.midX) - 0.5) / (room.x / 2) : 0
+        next.y = room.y > 0 ? (Double(box.midY) - 0.5) / (room.y / 2) : 0
+        return next.clamped
     }
 }
 

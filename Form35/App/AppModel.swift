@@ -245,6 +245,17 @@ final class AppModel {
         }.value
     }
 
+    /// Das unveränderte Original als Datei zum Teilen, mit sprechendem Namen. Liegt es nur in iCloud, wird es geholt.
+    func originalFile(_ shot: ShotRecord) async -> URL? {
+        guard let source = repository?.originalURL(for: shot) else { return nil }
+        await CloudFiles.fetch(source)
+        let roll = library.roll(for: shot)
+        return await Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let data = try? Data(contentsOf: source) else { return nil }
+            return try? Exporter.writeTemporary(data, name: Exporter.originalFileName(shot: shot, roll: roll))
+        }.value
+    }
+
     /// Sichert Favoriten, die noch nicht dort liegen, entwickelt in die Fotos-App. Jede Aufnahme nur einmal;
     /// wer das Herz entfernt und wieder setzt, bekommt kein zweites Bild.
     func saveFavoritesToPhotos() {

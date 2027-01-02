@@ -259,8 +259,12 @@ final class FilmRenderer: @unchecked Sendable {
     // MARK: - Ausschnitt
 
     /// Schneidet und dreht die Quelle und gibt eine neue Quelle gleicher Größe zurück.
-    func reframe(source: MTLTexture, uniforms: ReframeUniforms) -> MTLTexture? {
-        guard let target = makeTexture(width: source.width, height: source.height, format: .rgba8Unorm, mipmapped: true),
+    /// `swapsSides`: Nach einer Vierteldrehung tauschen Breite und Höhe.
+    func reframe(source: MTLTexture, uniforms: ReframeUniforms, swapsSides: Bool = false) -> MTLTexture? {
+        guard let target = makeTexture(
+            width: swapsSides ? source.height : source.width, height: swapsSides ? source.width : source.height,
+            format: .rgba8Unorm, mipmapped: true
+        ),
               let commandBuffer = commandQueue.makeCommandBuffer()
         else { return nil }
         let pass = MTLRenderPassDescriptor()
