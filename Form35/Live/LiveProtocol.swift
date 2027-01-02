@@ -4,11 +4,15 @@ import Foundation
 /// Das Protokoll zwischen iPhone (Kamera) und iPad (Monitor). Versioniert: Geräte mit verschiedener Version
 /// verbinden sich nicht, statt einander falsch zu verstehen.
 enum LiveProtocol {
-    static let version = 1
+    static let version = 2
     /// Name des Dienstes im lokalen Netz.
     static let service = "form35-live"
     /// So lange wartet der Monitor auf die Bestätigung eines Befehls.
     static let commandTimeout: TimeInterval = 3
+    /// So viele Kameras führt ein Studio gleichzeitig.
+    static let maximumCameras = 4
+    /// Vorlauf des gemeinsamen Auslösens: So lange haben die Befehle Zeit, alle Kameras zu erreichen.
+    static let releaseLead: TimeInterval = 0.45
 }
 
 /// Ein Wert der Kamera, wie er im Leuchtrahmen steht, mit seiner Skala.
@@ -40,6 +44,8 @@ struct CameraStatus: Codable, Equatable, Sendable {
 /// Was der Monitor von der Kamera verlangen kann.
 enum LiveCommand: Codable, Equatable, Sendable {
     case shutter
+    /// Gemeinsames Auslösen: zu diesem Zeitpunkt auf der Uhr der Kamera. Die Aufnahmen tragen dieselbe Gruppe.
+    case shutterAt(clock: Double, group: UUID)
     case setIndex(value: String, index: Int)
     case toggleAuto(value: String)
     case flip
@@ -55,7 +61,12 @@ enum LiveMessage: Codable, Equatable, Sendable {
     case command(id: UUID, LiveCommand)
     case done(id: UUID)
     /// Eine neue Aufnahme, entwickelt und verkleinert, zur sofortigen Ansicht.
-    case shot(id: UUID, frame: Int, preview: Data)
+    case shot(id: UUID, frame: Int, preview: Data, group: UUID?)
+    /// Die Daten einer Aufnahme; ihr Original folgt als Datei unter dem Namen ihrer Kennung.
+    case record(Data)
+    /// Uhrenabgleich: Der Monitor fragt, die Kamera nennt ihre Uhr.
+    case ping(id: UUID)
+    case pong(id: UUID, clock: Double)
     case bye
 }
 
@@ -111,6 +122,31 @@ struct CommandLedger: Sendable {
         seen.append(id)
         if seen.count > capacity { seen.removeFirst(seen.count - capacity) }
         return true
+    }
+}
+
+/// Gleicht die Uhr einer Kamera mit der des Monitors ab. Von mehreren Messungen gilt die mit dem kürzesten Weg:
+/// Dort ist am wenigsten unklar, wann die Kamera geantwortet hat.
+struct ClockSync: Equatable, Sendable {
+    /// Uhr der Kamera minus Uhr des Monitors, in Sekunden.
+    private(set) var offset: Double?
+    /// Laufzeit hin und zurück der besten Messung.
+    private(set) var roundTrip = Double.infinity
+    private(set) var samples = 0
+
+    mutating func add(sent: Double, received: Double, remote: Double) {
+        let trip = received - sent
+        guard trip >= 0 else { return }
+        samples += 1
+        if trip < roundTrip {
+            roundTrip = trip
+            offset = remote - (sent + received) / 2
+        }
+    }
+
+    /// Ein Zeitpunkt des Monitors auf der Uhr der Kamera.
+    func remote(for local: Double) -> Double? {
+        offset.map { local + $0 }
     }
 }
 

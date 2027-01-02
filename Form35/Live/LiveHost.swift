@@ -31,9 +31,14 @@ final class LiveHost {
     private var lastStatus: CameraStatus?
     private var lastShotID: UUID?
     private var loupe: CGPoint?
+    /// Gruppe, zu der die nächste Aufnahme gehört: gemeinsames Auslösen mehrerer Kameras.
+    private var nextGroup: UUID?
+    private let originalURL: (ShotRecord) -> URL?
     private var remembered: (name: String, lostAt: Date)?
 
-    init(camera: CameraModel, library: Library, developer: Developer?, frames: LiveFrameSource) {
+    init(camera: CameraModel, library: Library, developer: Developer?, frames: LiveFrameSource,
+         originalURL: @escaping (ShotRecord) -> URL?) {
+        self.originalURL = originalURL
         self.camera = camera
         self.library = library
         self.developer = developer
@@ -48,7 +53,7 @@ final class LiveHost {
     /// Macht das iPhone im lokalen Netz sichtbar.
     func start() {
         guard link == nil else { return }
-        let link = LiveLink(role: .camera, name: UIDevice.current.name)
+        let link = LiveLink(role: .camera, name: UIDevice.current.name, deviceID: LiveLink.deviceID())
         link.setHandler { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
@@ -99,18 +104,18 @@ final class LiveHost {
             state = .asking(name)
         case .connecting:
             break
-        case .connected(let name):
-            state = .connected(name)
+        case .connected(let peer):
+            state = .connected(peer.name)
             remembered = nil
             began()
-        case .disconnected:
+        case .disconnected, .failed:
             guard link != nil else { return }
             if case .connected(let name) = state { remembered = (name, Date()) }
             ended()
             state = .waiting
-        case .packet(.message(let message)):
+        case .packet(_, .message(let message)):
             receive(message)
-        case .packet(.frame), .found:
+        case .packet(_, .frame), .found, .file:
             break
         }
     }
@@ -119,6 +124,7 @@ final class LiveHost {
         ledger = CommandLedger()
         lastStatus = nil
         loupe = nil
+        nextGroup = nil
         lastShotID = newestShot?.id
         link?.send(.message(.hello(version: LiveProtocol.version, name: UIDevice.current.name)))
         if motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive {
@@ -158,7 +164,8 @@ final class LiveHost {
         }
         if let shot = newestShot, shot.id != lastShotID, !camera.isCapturing {
             lastShotID = shot.id
-            sendPreview(of: shot)
+            send(shot, group: nextGroup)
+            nextGroup = nil
         }
     }
 
@@ -182,13 +189,18 @@ final class LiveHost {
         )
     }
 
-    private func sendPreview(of shot: ShotRecord) {
+    /// Erst die entwickelte Vorschau zum sofortigen Ansehen, dann Daten und Original für das Archiv des Studios.
+    /// So braucht es kein gemeinsames iCloud-Konto.
+    private func send(_ shot: ShotRecord, group: UUID?) {
         guard let developer else { return }
+        let original = originalURL(shot)
         Task { [weak self] in
-            guard let image = await developer.image(for: shot, maxLongSide: 1400),
-                  let data = Self.jpeg(image.cgImage)
-            else { return }
-            self?.link?.send(.message(.shot(id: shot.id, frame: shot.frameNumber, preview: data)))
+            if let image = await developer.image(for: shot, maxLongSide: 1400), let data = Self.jpeg(image.cgImage) {
+                self?.link?.send(.message(.shot(id: shot.id, frame: shot.frameNumber, preview: data, group: group)))
+            }
+            guard let original, let record = try? JSONEncoder().encode(shot) else { return }
+            self?.link?.send(.message(.record(record)))
+            self?.link?.sendFile(at: original, name: shot.id.uuidString)
         }
     }
 
@@ -210,7 +222,7 @@ final class LiveHost {
         case .bye:
             remembered = nil
             link?.disconnect()
-        case .status, .done, .shot:
+        case .status, .done, .shot, .record, .ping, .pong:
             break
         }
     }
@@ -219,6 +231,14 @@ final class LiveHost {
         switch command {
         case .shutter:
             Task { await camera.capture() }
+        case .shutterAt(let clock, let group):
+            nextGroup = group
+            Task {
+                // Bis zum vereinbarten Zeitpunkt warten; ist er schon vorbei, sofort.
+                let wait = clock - ProcessInfo.processInfo.systemUptime
+                if wait > 0 { try? await Task.sleep(for: .seconds(min(wait, 3))) }
+                await camera.capture()
+            }
         case .setIndex(let value, let index):
             guard let value = FrameValue(rawValue: value) else { return }
             camera.beginAdjusting(value)

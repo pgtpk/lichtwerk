@@ -24,7 +24,12 @@ final class LiveTests: XCTestCase {
             .command(id: id, .loupeOff),
             .command(id: id, .flip),
             .done(id: id),
-            .shot(id: id, frame: 12, preview: Data([1, 2, 3])),
+            .shot(id: id, frame: 12, preview: Data([1, 2, 3]), group: nil),
+            .shot(id: id, frame: 12, preview: Data([1, 2, 3]), group: id),
+            .command(id: id, .shutterAt(clock: 1234.5, group: id)),
+            .record(Data("{}".utf8)),
+            .ping(id: id),
+            .pong(id: id, clock: 99.25),
             .bye
         ]
         for message in messages {
@@ -104,6 +109,33 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(image.width, 150)
         XCTAssertEqual(image.height, 300)
         XCTAssertNil(LiveFrameSource.encode(pixels, crop: .zero, context: CIContext()))
+    }
+
+    func testClockSyncTrustsTheShortestTrip() throws {
+        var sync = ClockSync()
+        XCTAssertNil(sync.offset)
+        // Die Uhr der Kamera geht 100 s vor. Erste Messung: langer, einseitiger Weg.
+        sync.add(sent: 10, received: 10.4, remote: 110.35)
+        XCTAssertEqual(try XCTUnwrap(sync.offset), 100.15, accuracy: 1e-9)
+        // Zweite Messung: kurzer Weg, also genauer.
+        sync.add(sent: 11, received: 11.02, remote: 111.01)
+        XCTAssertEqual(try XCTUnwrap(sync.offset), 100, accuracy: 1e-9)
+        // Eine spätere, schlechtere Messung ändert nichts.
+        sync.add(sent: 12, received: 12.5, remote: 112.4)
+        XCTAssertEqual(try XCTUnwrap(sync.offset), 100, accuracy: 1e-9)
+        XCTAssertEqual(sync.samples, 3)
+        XCTAssertEqual(try XCTUnwrap(sync.remote(for: 20)), 120, accuracy: 1e-9)
+        // Unsinnige Messungen zählen nicht.
+        sync.add(sent: 13, received: 12, remote: 0)
+        XCTAssertEqual(sync.samples, 3)
+    }
+
+    func testDeviceIdentityIsStable() {
+        let defaults = UserDefaults(suiteName: "form35.tests.live")!
+        defaults.removePersistentDomain(forName: "form35.tests.live")
+        let first = LiveLink.deviceID(defaults)
+        XCTAssertEqual(LiveLink.deviceID(defaults), first)
+        XCTAssertFalse(first.isEmpty)
     }
 
     func testPadOffersLiveAndCanvas() {

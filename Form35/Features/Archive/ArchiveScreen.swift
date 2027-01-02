@@ -933,6 +933,12 @@ struct ArchiveScreen: View {
                     Button(format.title) { sharePicked(format: format) }
                 }
                 Toggle("Original beilegen", isOn: $withOriginal)
+                if (2...4).contains(picked.count) {
+                    // Derselbe Augenblick aus benachbarten Blickwinkeln wird räumlich.
+                    Divider()
+                    Button("3D-Wackelbild (GIF)") { exportStereo(anaglyph: false) }
+                    Button("3D für Rot-Cyan-Brille (JPEG)") { exportStereo(anaglyph: true) }
+                }
                 Divider()
                 Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
                 Button("Kontaktbogen als PDF") { exportSheet(pdf: true) }
@@ -1048,6 +1054,45 @@ struct ArchiveScreen: View {
                 if withOriginal, original == nil { library.notice = "Das Original ließ sich nicht beilegen." }
             } else {
                 library.notice = "Der Export ist fehlgeschlagen. Die Aufnahme ist unverändert vorhanden."
+            }
+        }
+    }
+
+    /// Legt zwei bis vier gewählte Aufnahmen aufeinander: als Wackelbild oder als Anaglyphe aus der äußersten linken
+    /// und rechten. Die Reihenfolge folgt den Kameras A bis D, sonst der Zeit.
+    private func exportStereo(anaglyph: Bool) {
+        guard let developer = app.developer else { return }
+        func camera(_ shot: ShotRecord) -> String { shot.tags?.first { $0.hasPrefix("Kamera ") } ?? "" }
+        let shots = library.shots.filter { picked.contains($0.id) }
+            .sorted { (camera($0), $0.capturedAt) < (camera($1), $1.capturedAt) }
+        guard shots.count > 1 else { return }
+        busy = true
+        Task {
+            var images: [SendableImage] = []
+            for (index, shot) in shots.enumerated() {
+                progress = "\(index + 1) / \(shots.count)"
+                if let image = await developer.image(for: shot, maxLongSide: 1600) { images.append(image) }
+            }
+            let developed = images
+            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
+                guard developed.count > 1 else { return nil }
+                let frames = StereoComposer.aligned(developed.map(\.cgImage))
+                if anaglyph {
+                    guard let left = frames.first, let right = frames.last,
+                          let image = StereoComposer.anaglyph(left: left, right: right),
+                          let data = try? Exporter.data(image: image, format: .jpeg, metadata: [:])
+                    else { return nil }
+                    return try? Exporter.writeTemporary(data, name: "form35-3d-anaglyph.jpg")
+                }
+                guard let data = StereoComposer.gif(frames) else { return nil }
+                return try? Exporter.writeTemporary(data, name: "form35-3d.gif")
+            }.value
+            busy = false
+            progress = nil
+            if let url {
+                share = ShareItem(url: url)
+            } else {
+                library.notice = "Das 3D-Bild ließ sich nicht erstellen. Die Aufnahmen müssen dasselbe Format haben."
             }
         }
     }

@@ -102,13 +102,17 @@ final class AppModel {
             developer = nil
         }
         self.developer = developer
-        liveHost = Self.isPad ? nil : LiveHost(camera: camera, library: library, developer: developer, frames: session.liveFrames)
+        liveHost = Self.isPad ? nil : LiveHost(
+            camera: camera, library: library, developer: developer, frames: session.liveFrames,
+            originalURL: { repository?.originalURL(for: $0) }
+        )
         liveMonitor = LiveMonitor(renderer: renderer, profiles: profiles)
         // Der Ort kommt nur in die Aufnahme, wenn das Icon „Ort“ eingeschaltet ist.
         let location = location
         camera.placeProvider = {
             UserDefaults.standard.bool(forKey: Pref.showLocation) ? location.place : nil
         }
+        liveMonitor.deliver = { [weak self] delivery in await self?.importLive(delivery) }
         if Self.isPad {
             // Das iPad öffnet mit der Übersicht des Archivs.
             tab = .archive
@@ -123,6 +127,28 @@ final class AppModel {
             liveHost.start()
         } else {
             liveHost.stop()
+        }
+    }
+
+    /// Nimmt eine Aufnahme, die eine Kamera über die Live-Verbindung geschickt hat, ins Archiv des Studios:
+    /// Original und Daten, dazu das Album der Sitzung und die Kamera als Tag. Ein gemeinsames iCloud-Konto braucht es nicht.
+    private func importLive(_ delivery: LiveMonitor.Delivery) async {
+        let file = delivery.file
+        defer { try? FileManager.default.removeItem(at: file) }
+        // Liegt die Aufnahme schon im Archiv (dasselbe iCloud-Konto), kommt sie nicht ein zweites Mal.
+        guard let repository, !library.shots.contains(where: { $0.id == delivery.record.id }) else { return }
+        let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+        guard let data else { return }
+        var record = delivery.record
+        let album = library.addAlbum("Session " + Date().formatted(.dateTime.day(.twoDigits).month(.twoDigits).year())) ?? "Session"
+        record.tags = ShotTags.adding("Kamera \(delivery.camera)", to: ShotTags.adding(album, to: record.tags))
+        record.savedToPhotos = nil
+        if let group = delivery.group { record.pairID = group }
+        do {
+            try await repository.save(original: data, record: record)
+            library.add(record)
+        } catch {
+            library.notice = "Eine Aufnahme der Kamera ließ sich nicht sichern."
         }
     }
 

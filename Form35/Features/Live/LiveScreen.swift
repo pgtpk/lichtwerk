@@ -21,7 +21,23 @@ struct LiveScreen: View {
     @State private var sentIndex = 0
     @State private var hideScale: Task<Void, Never>?
 
+    /// Mit mehreren Kameras: Der Auslöser löst alle gemeinsam aus.
+    @AppStorage("form35.live.together") private var together = true
+
     private var monitor: LiveMonitor { app.liveMonitor }
+    private var feed: CameraFeed? { monitor.focus }
+    private var loupeActive: Bool { feed?.loupe == true }
+    private var releasesAll: Bool { together && monitor.connectedFeeds.count > 1 }
+    /// Das Wackelbild des letzten gemeinsamen Auslösens, solange die letzte Aufnahme gezeigt wird.
+    private var wiggle: [CGImage] { showsLast && monitor.stereo.count > 1 ? monitor.stereo : [] }
+
+    private func release() {
+        if releasesAll { monitor.shutterTogether() } else { monitor.shutter() }
+    }
+
+    private func disconnectFocus() {
+        if let id = feed?.id { monitor.disconnect(id) }
+    }
     private static let frameAspect = ViewfinderGeometry.frameAspect
 
     var body: some View {
@@ -30,7 +46,7 @@ struct LiveScreen: View {
             ZStack {
                 theme.body
                 Group {
-                    if monitor.image != nil, let status = monitor.status {
+                    if feed?.image != nil, let status = feed?.status {
                         if wide {
                             HStack(spacing: Spacing.m) {
                                 picture(status)
@@ -82,7 +98,7 @@ struct LiveScreen: View {
         .background {
             // Tastatur: Leertaste löst aus, L zeigt die letzte Aufnahme, G das Raster.
             Group {
-                Button("") { monitor.shutter() }.keyboardShortcut(.space, modifiers: [])
+                Button("") { release() }.keyboardShortcut(.space, modifiers: [])
                 Button("") { toggleLast() }.keyboardShortcut("l", modifiers: [])
                 Button("") { grid.toggle() }.keyboardShortcut("g", modifiers: [])
             }
@@ -99,7 +115,7 @@ struct LiveScreen: View {
             case .connecting(let name):
                 headline("Warte auf \(name)")
                 caption("Bitte die Verbindung am iPhone bestätigen.")
-                quiet("Abbrechen") { monitor.disconnect() }
+                quiet("Abbrechen") { disconnectFocus() }
             case .incompatible:
                 headline("Andere Version")
                 caption("Diese Kamera nutzt eine andere Version von form35. Bitte beide Geräte aktualisieren.")
@@ -110,19 +126,19 @@ struct LiveScreen: View {
             case .connected, .reconnecting:
                 headline("Verbunden")
                 caption("Das Livebild kommt, sobald die Kamera auf dem iPhone offen ist.")
-                quiet("Trennen") { monitor.disconnect() }
+                quiet("Trennen") { disconnectFocus() }
             case .idle, .searching:
-                if monitor.cameras.isEmpty {
+                if monitor.available.isEmpty {
                     headline("Kamera suchen")
                     caption("Auf dem iPhone form35 öffnen und in den Einstellungen „iPad als Monitor“ einschalten.")
                 } else {
                     headline("Kamera wählen")
                     VStack(spacing: Spacing.xs) {
-                        ForEach(monitor.cameras) { camera in
+                        ForEach(monitor.available) { camera in
                             Button {
                                 monitor.connect(to: camera)
                             } label: {
-                                Text(camera.id)
+                                Text(camera.name)
                                     .font(Typography.value)
                                     .foregroundStyle(Palette.ivory)
                                     .padding(.horizontal, 22)
@@ -165,10 +181,21 @@ struct LiveScreen: View {
     // MARK: - Bild
 
     private func picture(_ status: CameraStatus) -> some View {
-        let shown = showsLast ? (monitor.lastShot ?? monitor.image) : monitor.image
+        let shown = showsLast ? (feed?.lastShot ?? feed?.image) : feed?.image
+        let frames = wiggle
         return VStack(spacing: 6) {
             ZStack {
-                if let shown {
+                if !frames.isEmpty {
+                    // Die Bilder aller Kameras im Wechsel: Der Raum wird sichtbar.
+                    TimelineView(.periodic(from: .now, by: 0.16)) { context in
+                        let order = StereoMath.sweep(count: frames.count)
+                        let step = Int(context.date.timeIntervalSinceReferenceDate / 0.16) % max(order.count, 1)
+                        Image(decorative: frames[order[step]], scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    }
+                    .transition(.opacity)
+                } else if let shown {
                     Image(decorative: shown, scale: 1)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -176,14 +203,14 @@ struct LiveScreen: View {
                         .transition(.opacity)
                 }
                 if !showsLast {
-                    if warning, let mask = monitor.clipping, !monitor.loupeActive {
+                    if warning, let mask = feed?.clipping, !loupeActive {
                         Image(decorative: mask, scale: 1)
                             .resizable()
                             .interpolation(.none)
                             .allowsHitTesting(false)
                     }
-                    if grid, !monitor.loupeActive { thirds }
-                    if level, let roll = status.roll, !monitor.loupeActive { horizon(roll) }
+                    if grid, !loupeActive { thirds }
+                    if level, let roll = status.roll, !loupeActive { horizon(roll) }
                     GeometryReader { proxy in
                         Color.clear
                             .contentShape(Rectangle())
@@ -235,9 +262,10 @@ struct LiveScreen: View {
     /// Was gerade nicht das gewöhnliche Livebild ist, steht oben im Bild.
     private var overlayLabel: String? {
         if case .reconnecting = monitor.state { return "Verbindung wird wiederhergestellt" }
-        if showsLast, monitor.lastShot != nil { return monitor.lastFrame.map { "Aufnahme \($0)" } ?? "Letzte Aufnahme" }
-        if monitor.loupeActive { return "Lupe \(Int(LiveMath.loupeFactor))×" }
-        if monitor.status?.capturing == true { return "Belichtet" }
+        if !wiggle.isEmpty { return "3D · \(wiggle.count) Kameras" }
+        if showsLast, feed?.lastShot != nil { return feed?.lastFrame.map { "Aufnahme \($0)" } ?? "Letzte Aufnahme" }
+        if loupeActive { return "Lupe \(Int(LiveMath.loupeFactor))×" }
+        if feed?.status?.capturing == true { return "Belichtet" }
         return nil
     }
 
@@ -274,7 +302,7 @@ struct LiveScreen: View {
         LongPressGesture(minimumDuration: 0.25)
             .sequenced(before: DragGesture(minimumDistance: 0))
             .onChanged { value in
-                guard case .second(true, let drag) = value, !monitor.loupeActive else { return }
+                guard case .second(true, let drag) = value, !loupeActive else { return }
                 let location = drag?.location ?? CGPoint(x: size.width / 2, y: size.height / 2)
                 monitor.setLoupe(CGPoint(x: location.x / max(size.width, 1), y: location.y / max(size.height, 1)))
             }
@@ -288,18 +316,18 @@ struct LiveScreen: View {
         VStack(spacing: Spacing.s) {
             connection
             VStack(spacing: 4) {
-                HistogramView(bins: monitor.histogram)
+                HistogramView(bins: (feed?.histogram ?? []))
                     .frame(height: wide ? 64 : 44)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                if monitor.clippedShare >= 0.01 {
-                    Text("Lichter ausgefressen: \(Int((monitor.clippedShare * 100).rounded())) %")
+                if (feed?.clippedShare ?? 0) >= 0.01 {
+                    Text("Lichter ausgefressen: \(Int(((feed?.clippedShare ?? 0) * 100).rounded())) %")
                         .font(Typography.tag)
                         .foregroundStyle(Palette.amber)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(.opacity)
                 }
             }
-            .animation(Motion.fade, value: monitor.clippedShare >= 0.01)
+            .animation(Motion.fade, value: (feed?.clippedShare ?? 0) >= 0.01)
 
             if wide {
                 VStack(spacing: 0) {
@@ -321,25 +349,68 @@ struct LiveScreen: View {
         }
     }
 
+    /// Die Kameras des Studios. Eine allein steht mit ihrem Namen da; mehrere zeigen sich als kleine Livebilder,
+    /// ein Tipp holt eine nach vorn.
     private var connection: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(monitor.isConnected ? Palette.signalRed : Palette.amber)
-                .frame(width: 7, height: 7)
-            if case .connected(let name) = monitor.state {
-                Text(name)
-            } else if case .reconnecting(let name) = monitor.state {
-                Text(name)
+            if monitor.feeds.count > 1 {
+                ForEach(monitor.feeds) { camera in
+                    Button {
+                        withAnimation(Motion.quick) { monitor.focusID = camera.id }
+                    } label: {
+                        ZStack(alignment: .bottomLeading) {
+                            if let image = camera.image {
+                                Image(decorative: image, scale: 1)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            } else {
+                                theme.fill
+                            }
+                            Text(camera.letter)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Palette.ivory)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(camera.id == feed?.id ? Palette.signalRed : Palette.carbon.opacity(0.6))
+                        }
+                        .frame(width: 40, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .opacity(camera.phase == .connected ? 1 : 0.5)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Kamera \(camera.letter), \(camera.name)")
+                    .accessibilityAddTraits(camera.id == feed?.id ? .isSelected : [])
+                }
+            } else {
+                Circle()
+                    .fill(monitor.isConnected ? Palette.signalRed : Palette.amber)
+                    .frame(width: 7, height: 7)
+                Text(feed?.name ?? "")
+            }
+            if monitor.canAddCamera {
+                // Eine weitere Kamera dazunehmen.
+                Menu {
+                    ForEach(monitor.available) { camera in
+                        Button(camera.name) { monitor.connect(to: camera) }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(theme.ink)
+                        .frame(width: Spacing.touch, height: Spacing.touch)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Weitere Kamera verbinden")
             }
             Spacer()
-            Button("Trennen") { monitor.disconnect() }
+            Button("Trennen") { disconnectFocus() }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.dim)
         }
         .font(Typography.label)
         .foregroundStyle(theme.ink)
         .lineLimit(1)
-        .frame(height: 30)
+        .frame(height: monitor.feeds.count > 1 ? 60 : 30)
     }
 
     /// Ein Wert der Kamera. Wischen verstellt, fest drücken wechselt zwischen Automatik (rot) und Hand (orange).
@@ -440,7 +511,7 @@ struct LiveScreen: View {
     /// Auslöser und, sobald es eine gibt, die letzte Aufnahme.
     private var release: some View {
         HStack(spacing: Spacing.l) {
-            if let last = monitor.lastShot {
+            if let last = feed?.lastShot {
                 Button(action: toggleLast) {
                     Image(decorative: last, scale: 1)
                         .resizable()
@@ -456,15 +527,34 @@ struct LiveScreen: View {
                 .accessibilityLabel(showsLast ? "Zurück zum Livebild" : "Letzte Aufnahme zeigen")
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
-            ShutterButton(onDown: {}, onUp: { monitor.shutter() })
+            if monitor.connectedFeeds.count > 1 {
+                // Alle gemeinsam oder nur die gewählte Kamera.
+                Button {
+                    together.toggle()
+                } label: {
+                    Text("Alle")
+                        .font(Typography.control)
+                        .foregroundStyle(together ? Palette.ivory : theme.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(together ? Palette.signalRed : theme.fill)
+                        .clipShape(Capsule())
+                        .frame(height: Spacing.touch)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Alle Kameras gemeinsam auslösen")
+                .accessibilityAddTraits(together ? .isSelected : [])
+                .transition(.opacity)
+            }
+            ShutterButton(series: releasesAll, onDown: {}, onUp: { release() })
                 .opacity(monitor.isConnected ? 1 : 0.4)
                 .allowsHitTesting(monitor.isConnected)
         }
-        .animation(Motion.settle, value: monitor.lastShot != nil)
+        .animation(Motion.settle, value: feed?.lastShot != nil)
     }
 
     private func toggleLast() {
-        guard monitor.lastShot != nil else { return }
+        guard feed?.lastShot != nil else { return }
         returnTask?.cancel()
         showsLast.toggle()
     }

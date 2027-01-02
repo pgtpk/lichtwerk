@@ -1,46 +1,64 @@
 import Foundation
 @preconcurrency import MultipeerConnectivity
 
-/// Die Leitung zwischen iPhone und iPad im lokalen Netz, ohne Server. Verschlüsselt; die Kamera muss jede
-/// Verbindung ausdrücklich annehmen.
+/// Die Leitung zwischen den iPhones und dem iPad im lokalen Netz, ohne Server. Verschlüsselt; jede Kamera muss
+/// die Verbindung ausdrücklich annehmen. Ein Monitor führt mehrere Kameras, eine Kamera einen Monitor.
 final class LiveLink: NSObject, @unchecked Sendable {
     enum Role: Sendable {
         /// Das iPhone: macht sich sichtbar und wartet auf eine Einladung.
         case camera
-        /// Das iPad: sucht Kameras und lädt eine ein.
+        /// Das iPad: sucht Kameras und lädt sie ein.
         case monitor
     }
 
+    /// Eine Gegenstelle. Die Kennung ist je Gerät eindeutig, auch wenn zwei iPhones gleich heißen.
     struct Peer: Identifiable, Hashable, Sendable {
         let id: String
+        let name: String
     }
 
     enum Event: Sendable {
         case found([Peer])
         /// Ein Monitor möchte sich verbinden. Die Antwort entscheidet.
         case invitation(name: String, respond: @Sendable (Bool) -> Void)
-        case connecting(String)
-        case connected(String)
-        case disconnected
-        case packet(LivePacket)
+        case connecting(Peer)
+        case connected(Peer)
+        case disconnected(Peer)
+        /// Die Suche oder das Sichtbarmachen ließ sich nicht starten.
+        case failed
+        case packet(Peer, LivePacket)
+        /// Eine empfangene Datei, schon an einem eigenen Ort abgelegt.
+        case file(Peer, name: String, url: URL)
     }
 
     private let role: Role
     private let me: MCPeerID
+    private let deviceID: String
     private let session: MCSession
     private let lock = NSLock()
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
     private var found: [String: MCPeerID] = [:]
+    private var known: [MCPeerID: Peer] = [:]
     private var handler: (@Sendable (Event) -> Void)?
     private var running = false
 
-    init(role: Role, name: String) {
+    /// `deviceID` bleibt über Starts hinweg gleich und unterscheidet Geräte gleichen Namens.
+    init(role: Role, name: String, deviceID: String) {
         self.role = role
+        self.deviceID = deviceID
         me = MCPeerID(displayName: String(name.prefix(60)))
         session = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
         super.init()
         session.delegate = self
+    }
+
+    /// Die Kennung dieses Geräts für die Verbindung; entsteht beim ersten Gebrauch.
+    static func deviceID(_ defaults: UserDefaults = .standard) -> String {
+        if let stored = defaults.string(forKey: "form35.live.device") { return stored }
+        let fresh = UUID().uuidString
+        defaults.set(fresh, forKey: "form35.live.device")
+        return fresh
     }
 
     func setHandler(_ handler: @escaping @Sendable (Event) -> Void) {
@@ -52,6 +70,10 @@ final class LiveLink: NSObject, @unchecked Sendable {
         handler?(event)
     }
 
+    private func peer(for id: MCPeerID) -> Peer {
+        lock.withLock { known[id] } ?? Peer(id: id.displayName, name: id.displayName)
+    }
+
     func start() {
         let already = lock.withLock { () -> Bool in
             defer { running = true }
@@ -61,7 +83,7 @@ final class LiveLink: NSObject, @unchecked Sendable {
         switch role {
         case .camera:
             let advertiser = MCNearbyServiceAdvertiser(
-                peer: me, discoveryInfo: ["v": "\(LiveProtocol.version)"], serviceType: LiveProtocol.service
+                peer: me, discoveryInfo: ["v": "\(LiveProtocol.version)", "id": deviceID], serviceType: LiveProtocol.service
             )
             advertiser.delegate = self
             advertiser.startAdvertisingPeer()
@@ -98,11 +120,25 @@ final class LiveLink: NSObject, @unchecked Sendable {
 
     var isConnected: Bool { !session.connectedPeers.isEmpty }
 
-    /// Sendet an die Gegenstelle. Livebilder gehen ohne Wiederholung, Nachrichten zuverlässig.
-    func send(_ packet: LivePacket) {
+    private func targets(_ id: String?) -> [MCPeerID] {
         let peers = session.connectedPeers
+        guard let id else { return peers }
+        let wanted = lock.withLock { found[id] }
+        return peers.filter { $0 == wanted }
+    }
+
+    /// Sendet an eine Gegenstelle oder, ohne Kennung, an alle. Livebilder gehen ohne Wiederholung, Nachrichten zuverlässig.
+    func send(_ packet: LivePacket, to id: String? = nil) {
+        let peers = targets(id)
         guard !peers.isEmpty, let data = packet.encoded() else { return }
         try? session.send(data, toPeers: peers, with: packet.isFrame ? .unreliable : .reliable)
+    }
+
+    /// Schickt eine Datei zuverlässig an alle Gegenstellen.
+    func sendFile(at url: URL, name: String) {
+        for peer in session.connectedPeers {
+            session.sendResource(at: url, withName: name, toPeer: peer, withCompletionHandler: nil)
+        }
     }
 
     func disconnect() {
@@ -112,23 +148,39 @@ final class LiveLink: NSObject, @unchecked Sendable {
 
 extension LiveLink: MCSessionDelegate {
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        let peer = peer(for: peerID)
         switch state {
-        case .connecting: emit(.connecting(peerID.displayName))
-        case .connected: emit(.connected(peerID.displayName))
-        case .notConnected: emit(.disconnected)
+        case .connecting: emit(.connecting(peer))
+        case .connected: emit(.connected(peer))
+        case .notConnected: emit(.disconnected(peer))
         @unknown default: break
         }
     }
 
     func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        if let packet = LivePacket.decode(data) { emit(.packet(packet)) }
+        guard let packet = LivePacket.decode(data) else { return }
+        // Die Kamera nennt ihre Uhr sofort, ohne Umweg über die Oberfläche: Jede Verzögerung verfälscht den Abgleich.
+        if role == .camera, case .message(.ping(let id)) = packet {
+            let answer = LivePacket.message(.pong(id: id, clock: ProcessInfo.processInfo.systemUptime))
+            if let data = answer.encoded() { try? session.send(data, toPeers: [peerID], with: .reliable) }
+            return
+        }
+        emit(.packet(peer(for: peerID), packet))
     }
 
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
 
     func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
 
-    func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
+    func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {
+        // Die Datei gehört dem System und verschwindet nach diesem Aufruf; sie zieht sofort um.
+        guard error == nil, let localURL else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("form35-live", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(UUID().uuidString)
+        guard (try? FileManager.default.moveItem(at: localURL, to: target)) != nil else { return }
+        emit(.file(peer(for: peerID), name: resourceName, url: target))
+    }
 }
 
 extension LiveLink: MCNearbyServiceAdvertiserDelegate {
@@ -140,7 +192,7 @@ extension LiveLink: MCNearbyServiceAdvertiserDelegate {
 
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
         lock.withLock { running = false }
-        emit(.disconnected)
+        emit(.failed)
     }
 
     /// Hält die Antwort auf eine Einladung fest; sie darf nur einmal gegeben werden.
@@ -165,26 +217,34 @@ extension LiveLink: MCNearbyServiceAdvertiserDelegate {
 }
 
 extension LiveLink: MCNearbyServiceBrowserDelegate {
+    private var foundPeers: [Peer] {
+        found.keys.sorted().compactMap { id in found[id].flatMap { known[$0] } }
+    }
+
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
         // Kameras mit anderer Protokollversion werden gar nicht erst angeboten.
         guard info?["v"] == "\(LiveProtocol.version)" else { return }
+        let id = info?["id"] ?? peerID.displayName
         let peers = lock.withLock { () -> [Peer] in
-            found[peerID.displayName] = peerID
-            return found.keys.sorted().map(Peer.init(id:))
+            // Dieselbe Kamera meldet sich nach einem Neustart mit neuer Adresse; die alte gilt nicht mehr.
+            if let old = found[id], old != peerID { known[old] = nil }
+            found[id] = peerID
+            known[peerID] = Peer(id: id, name: peerID.displayName)
+            return foundPeers
         }
         emit(.found(peers))
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
         let peers = lock.withLock { () -> [Peer] in
-            found[peerID.displayName] = nil
-            return found.keys.sorted().map(Peer.init(id:))
+            if let id = known[peerID]?.id, found[id] == peerID { found[id] = nil }
+            return foundPeers
         }
         emit(.found(peers))
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
         lock.withLock { running = false }
-        emit(.disconnected)
+        emit(.failed)
     }
 }

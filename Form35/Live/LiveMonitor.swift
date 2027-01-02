@@ -4,8 +4,40 @@ import ImageIO
 import Observation
 import UIKit
 
-/// Die Monitorseite: Das iPad sucht Kameras, verbindet sich, zeigt das Livebild durch den gewählten Film
-/// und schickt Befehle. Jeder Zustand der Verbindung ist benannt, damit die Oberfläche nie raten muss.
+/// Eine Kamera, die das Studio führt.
+struct CameraFeed: Identifiable {
+    enum Phase: Equatable {
+        case connecting
+        case connected
+        /// Die Verbindung ist abgerissen; der Monitor versucht es weiter.
+        case reconnecting
+    }
+
+    let id: String
+    var name: String
+    /// A bis D, in der Reihenfolge des Verbindens. Von links nach rechts aufgestellt, ergibt das die Reihenfolge im 3D-Bild.
+    let letter: String
+    var phase = Phase.connecting
+    var status: CameraStatus?
+    /// Das Livebild, entwickelt.
+    var image: CGImage?
+    var histogram: [Double] = []
+    /// Ausgefressene Stellen als Maske über dem Bild.
+    var clipping: CGImage?
+    var clippedShare: Double = 0
+    var lastShot: CGImage?
+    var lastFrame: Int?
+    var clock = ClockSync()
+    var loupe = false
+
+    fileprivate var rendering = false
+    fileprivate var frameCount: UInt32 = 0
+    fileprivate var lostAt: Date?
+    fileprivate var lastInvite = Date.distantPast
+}
+
+/// Die Monitorseite: Das iPad sucht Kameras, verbindet bis zu vier, zeigt ihre Livebilder durch den gewählten Film,
+/// löst einzeln oder gemeinsam aus und nimmt die Aufnahmen in sein Archiv. Jeder Zustand ist benannt.
 @MainActor
 @Observable
 final class LiveMonitor {
@@ -14,58 +46,78 @@ final class LiveMonitor {
         case searching
         case connecting(String)
         case connected(String)
-        /// Die Verbindung ist abgerissen; der Monitor versucht es weiter.
         case reconnecting(String)
         case incompatible
     }
 
-    private(set) var state = State.idle
-    private(set) var cameras: [LiveLink.Peer] = []
-    private(set) var status: CameraStatus?
-    /// Das Livebild, entwickelt.
-    private(set) var image: CGImage?
-    private(set) var histogram: [Double] = []
-    /// Ausgefressene Stellen als Maske über dem Bild.
-    private(set) var clipping: CGImage?
-    private(set) var clippedShare: Double = 0
-    /// Die letzte Aufnahme dieser Sitzung.
-    private(set) var lastShot: CGImage?
-    private(set) var lastFrame: Int?
+    /// Eine Aufnahme, die von einer Kamera ins Archiv des Studios kommt.
+    struct Delivery: Sendable {
+        let record: ShotRecord
+        let file: URL
+        let camera: String
+        let group: UUID?
+    }
+
+    private(set) var feeds: [CameraFeed] = []
+    /// Die Kamera, die groß zu sehen ist und die Befehle bekommt.
+    var focusID: String?
+    private(set) var found: [LiveLink.Peer] = []
+    private(set) var incompatible = false
     /// Zählt neue Aufnahmen, damit die Oberfläche darauf reagieren kann.
     private(set) var shotCount = 0
-    private(set) var loupeActive = false
+    /// Die Bilder des letzten gemeinsamen Auslösens, aufeinander gelegt: ein Wackelbild.
+    private(set) var stereo: [CGImage] = []
     var notice: String?
+    /// Nimmt eine Aufnahme ins Archiv. Gesetzt von der App.
+    var deliver: ((Delivery) async -> Void)?
 
     private let renderer: FilmRenderer?
     private let profiles: ProfileLibrary
     private var link: LiveLink?
     private var pending: [UUID: Date] = [:]
-    private var rendering = false
-    private var frameCount: UInt32 = 0
+    private var pings: [UUID: (feed: String, sent: Double)] = [:]
+    private var lastPing = Date.distantPast
     private var watchdog: Task<Void, Never>?
-    private var lostAt: Date?
-    private var lastInvite = Date.distantPast
-    private var lastPacket = Date.distantPast
+    private var records: [UUID: (record: ShotRecord, feed: String)] = [:]
+    private var groups: [UUID: UUID] = [:]
+    private var stereoGroup: UUID?
+    private var stereoParts: [String: CGImage] = [:]
 
     init(renderer: FilmRenderer?, profiles: ProfileLibrary) {
         self.renderer = renderer
         self.profiles = profiles
     }
 
-    var isConnected: Bool {
-        if case .connected = state { return true }
-        return false
+    // MARK: - Was die Oberfläche liest
+
+    var focus: CameraFeed? { feeds.first { $0.id == focusID } ?? feeds.first }
+    var connectedFeeds: [CameraFeed] { feeds.filter { $0.phase == .connected } }
+    /// Gefundene Kameras, die noch nicht verbunden sind.
+    var available: [LiveLink.Peer] { found.filter { peer in !feeds.contains { $0.id == peer.id } } }
+    var canAddCamera: Bool { feeds.count < LiveProtocol.maximumCameras && !available.isEmpty }
+
+    var state: State {
+        if incompatible { return .incompatible }
+        guard let focus else { return link == nil ? .idle : .searching }
+        switch focus.phase {
+        case .connecting: return .connecting(focus.name)
+        case .connected: return .connected(focus.name)
+        case .reconnecting: return .reconnecting(focus.name)
+        }
     }
+
+    var isConnected: Bool { focus?.phase == .connected }
+
+    // MARK: - Verbindung
 
     func start() {
         guard link == nil else { return }
-        let link = LiveLink(role: .monitor, name: UIDevice.current.name)
+        let link = LiveLink(role: .monitor, name: UIDevice.current.name, deviceID: LiveLink.deviceID())
         link.setHandler { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
         self.link = link
         link.start()
-        state = .searching
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 self?.watch()
@@ -80,38 +132,138 @@ final class LiveMonitor {
         link?.send(.message(.bye))
         link?.stop()
         link = nil
-        cameras = []
-        clear()
-        state = .idle
+        found = []
+        feeds = []
+        focusID = nil
+        incompatible = false
+        pending = [:]
+        pings = [:]
+        stereo = []
+        stereoParts = [:]
     }
 
     func connect(to camera: LiveLink.Peer) {
-        guard let link else { return }
-        state = .connecting(camera.id)
-        lastInvite = Date()
+        guard let link, feeds.count < LiveProtocol.maximumCameras, !feeds.contains(where: { $0.id == camera.id }) else { return }
+        let used = Set(feeds.map(\.letter))
+        let letter = ["A", "B", "C", "D"].first { !used.contains($0) } ?? "A"
+        var feed = CameraFeed(id: camera.id, name: camera.name, letter: letter)
+        feed.lastInvite = Date()
+        feeds.append(feed)
+        feeds.sort { $0.letter < $1.letter }
+        if focusID == nil || focus?.phase != .connected { focusID = camera.id }
         link.invite(camera)
     }
 
-    func disconnect() {
-        link?.send(.message(.bye))
-        link?.disconnect()
-        lostAt = nil
-        clear()
-        state = .searching
+    /// Trennt eine Kamera; die übrigen bleiben.
+    func disconnect(_ id: String) {
+        link?.send(.message(.bye), to: id)
+        remove(id)
     }
 
-    private func clear() {
-        status = nil
-        image = nil
-        clipping = nil
-        histogram = []
-        pending = [:]
-        loupeActive = false
+    private func remove(_ id: String) {
+        feeds.removeAll { $0.id == id }
+        if focusID == id { focusID = connectedFeeds.first?.id ?? feeds.first?.id }
+    }
+
+    private func update(_ id: String, _ body: (inout CameraFeed) -> Void) {
+        guard let index = feeds.firstIndex(where: { $0.id == id }) else { return }
+        body(&feeds[index])
+    }
+
+    private func handle(_ event: LiveLink.Event) {
+        switch event {
+        case .found(let peers):
+            found = peers
+        case .connecting:
+            break
+        case .connected(let peer):
+            update(peer.id) {
+                $0.phase = .connected
+                $0.lostAt = nil
+                $0.clock = ClockSync()
+            }
+            link?.send(.message(.hello(version: LiveProtocol.version, name: UIDevice.current.name)), to: peer.id)
+        case .disconnected(let peer):
+            guard let feed = feeds.first(where: { $0.id == peer.id }) else { return }
+            switch feed.phase {
+            case .connected:
+                // Unerwartet getrennt: weiter versuchen, das letzte Bild bleibt stehen.
+                update(peer.id) {
+                    $0.phase = .reconnecting
+                    $0.lostAt = Date()
+                    $0.loupe = false
+                }
+            case .connecting:
+                remove(peer.id)
+                notice = "\(feed.name) hat die Verbindung nicht angenommen."
+            case .reconnecting:
+                break
+            }
+        case .failed:
+            notice = "Die Suche im lokalen Netz ließ sich nicht starten."
+        case .packet(let peer, .frame(let data)):
+            receive(frame: data, from: peer.id)
+        case .packet(let peer, .message(let message)):
+            receive(message, from: peer.id)
+        case .file(let peer, let name, let url):
+            receive(file: url, named: name, from: peer.id)
+        case .invitation(_, let respond):
+            respond(false)
+        }
+    }
+
+    /// Überwacht unbeantwortete Befehle, den Wiederaufbau abgerissener Verbindungen und den Abgleich der Uhren.
+    private func watch() {
+        let now = Date()
+        if pending.values.contains(where: { now.timeIntervalSince($0) > LiveProtocol.commandTimeout }) {
+            pending = [:]
+            notice = "Eine Kamera antwortet nicht."
+        }
+        for feed in feeds where feed.phase == .reconnecting {
+            guard let lostAt = feed.lostAt else { continue }
+            if now.timeIntervalSince(lostAt) > 45 {
+                remove(feed.id)
+                notice = "Die Verbindung zu \(feed.name) ist abgerissen."
+            } else if now.timeIntervalSince(feed.lastInvite) > 4, let camera = found.first(where: { $0.id == feed.id }) {
+                update(feed.id) { $0.lastInvite = now }
+                link?.invite(camera)
+            }
+        }
+        // Zu Beginn dicht, danach gelegentlich: Die Uhren zweier Geräte laufen langsam auseinander.
+        let uptime = ProcessInfo.processInfo.systemUptime
+        pings = pings.filter { uptime - $0.value.sent < 5 }
+        let due = now.timeIntervalSince(lastPing) > 10
+        for feed in connectedFeeds where feed.clock.samples < 8 || due {
+            let id = UUID()
+            pings[id] = (feed.id, ProcessInfo.processInfo.systemUptime)
+            link?.send(.message(.ping(id: id)), to: feed.id)
+        }
+        if due { lastPing = now }
     }
 
     // MARK: - Befehle
 
+    /// Löst die gewählte Kamera aus.
     func shutter() { send(.shutter) }
+
+    /// Löst alle verbundenen Kameras zum selben Zeitpunkt aus. Jede bekommt ihn auf ihrer eigenen Uhr.
+    func shutterTogether() {
+        let cameras = connectedFeeds
+        guard cameras.count > 1 else {
+            shutter()
+            return
+        }
+        guard cameras.allSatisfy({ $0.clock.offset != nil }) else {
+            notice = "Die Uhren der Kameras sind noch nicht abgeglichen. Einen Moment."
+            return
+        }
+        let group = UUID()
+        let moment = ProcessInfo.processInfo.systemUptime + LiveProtocol.releaseLead
+        for camera in cameras {
+            guard let clock = camera.clock.remote(for: moment) else { continue }
+            send(.shutterAt(clock: clock, group: group), to: camera.id)
+        }
+    }
 
     func flip() { send(.flip) }
 
@@ -125,132 +277,128 @@ final class LiveMonitor {
     }
 
     func setLoupe(_ point: CGPoint?) {
+        guard let focus else { return }
         if let point {
-            loupeActive = true
+            update(focus.id) { $0.loupe = true }
             send(.loupe(x: point.x, y: point.y))
-        } else if loupeActive {
-            loupeActive = false
+        } else if focus.loupe {
+            update(focus.id) { $0.loupe = false }
             send(.loupeOff)
         }
     }
 
-    private func send(_ command: LiveCommand) {
-        guard isConnected, let link else { return }
-        let id = UUID()
-        pending[id] = Date()
-        link.send(.message(.command(id: id, command)))
+    private func send(_ command: LiveCommand, to target: String? = nil) {
+        guard let link, let id = target ?? (isConnected ? focus?.id : nil) else { return }
+        let commandID = UUID()
+        pending[commandID] = Date()
+        link.send(.message(.command(id: commandID, command)), to: id)
     }
 
-    // MARK: - Verbindung
+    // MARK: - Was die Kameras schicken
 
-    private func handle(_ event: LiveLink.Event) {
-        switch event {
-        case .found(let peers):
-            cameras = peers
-        case .connecting(let name):
-            if case .reconnecting = state { return }
-            state = .connecting(name)
-        case .connected(let name):
-            lostAt = nil
-            lastPacket = Date()
-            state = .connected(name)
-            link?.send(.message(.hello(version: LiveProtocol.version, name: UIDevice.current.name)))
-        case .disconnected:
-            switch state {
-            case .connected(let name):
-                // Unerwartet getrennt: weiter versuchen, das letzte Bild bleibt stehen.
-                lostAt = Date()
-                pending = [:]
-                loupeActive = false
-                state = .reconnecting(name)
-            case .connecting:
-                state = .searching
-                notice = "Die Kamera hat die Verbindung nicht angenommen."
-            default:
-                break
-            }
-        case .packet(.frame(let data)):
-            lastPacket = Date()
-            receive(frame: data)
-        case .packet(.message(let message)):
-            lastPacket = Date()
-            receive(message)
-        case .invitation(_, let respond):
-            respond(false)
-        }
-    }
-
-    /// Überwacht unbeantwortete Befehle und den Wiederaufbau der Verbindung.
-    private func watch() {
-        let now = Date()
-        if pending.values.contains(where: { now.timeIntervalSince($0) > LiveProtocol.commandTimeout }) {
-            pending = [:]
-            notice = "Die Kamera antwortet nicht."
-        }
-        guard case .reconnecting(let name) = state, let lostAt else { return }
-        if now.timeIntervalSince(lostAt) > 45 {
-            self.lostAt = nil
-            clear()
-            state = .searching
-            notice = "Die Verbindung zur Kamera ist abgerissen."
-        } else if now.timeIntervalSince(lastInvite) > 4, let camera = cameras.first(where: { $0.id == name }) {
-            lastInvite = now
-            link?.invite(camera)
-        }
-    }
-
-    private func receive(_ message: LiveMessage) {
+    private func receive(_ message: LiveMessage, from id: String) {
         switch message {
         case .hello(let version, _):
             if version != LiveProtocol.version {
-                link?.disconnect()
-                clear()
-                state = .incompatible
+                disconnect(id)
+                incompatible = feeds.isEmpty
             }
         case .status(let status):
-            self.status = status
-        case .done(let id):
-            pending[id] = nil
-        case .shot(_, let frame, let preview):
-            guard let image = Self.decode(preview) else { return }
-            lastShot = image
-            lastFrame = frame
+            update(id) { $0.status = status }
+        case .done(let command):
+            pending[command] = nil
+        case .pong(let ping, let clock):
+            guard let sent = pings.removeValue(forKey: ping), sent.feed == id else { return }
+            let received = ProcessInfo.processInfo.systemUptime
+            update(id) { $0.clock.add(sent: sent.sent, received: received, remote: clock) }
+        case .shot(let shot, let frame, let preview, let group):
+            guard let image = Self.decode(preview), let feed = feeds.first(where: { $0.id == id }) else { return }
+            update(id) {
+                $0.lastShot = image
+                $0.lastFrame = frame
+            }
+            if let group { groups[shot] = group }
+            collect(image, from: feed, group: group)
             shotCount += 1
+        case .record(let data):
+            guard let record = try? JSONDecoder().decode(ShotRecord.self, from: data) else { return }
+            records[record.id] = (record, id)
         case .bye:
-            lostAt = nil
-            link?.disconnect()
-            clear()
-            state = .searching
-        case .command:
+            remove(id)
+        case .command, .ping:
             break
         }
     }
 
+    /// Das Original ist da: Mit seinen Daten geht die Aufnahme ins Archiv.
+    private func receive(file url: URL, named name: String, from id: String) {
+        guard let shot = UUID(uuidString: name), let entry = records.removeValue(forKey: shot), entry.feed == id,
+              let deliver
+        else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let letter = feeds.first { $0.id == id }?.letter ?? "A"
+        let delivery = Delivery(record: entry.record, file: url, camera: letter, group: groups.removeValue(forKey: shot))
+        Task { await deliver(delivery) }
+    }
+
+    /// Sammelt die Vorschauen eines gemeinsamen Auslösens und legt sie, sobald zwei da sind, aufeinander.
+    private func collect(_ image: CGImage, from feed: CameraFeed, group: UUID?) {
+        guard let group else {
+            stereoGroup = nil
+            stereoParts = [:]
+            stereo = []
+            return
+        }
+        if stereoGroup != group {
+            stereoGroup = group
+            stereoParts = [:]
+            stereo = []
+        }
+        stereoParts[feed.letter] = image
+        guard stereoParts.count > 1 else { return }
+        let parts = stereoParts.sorted { $0.key < $1.key }.map { SendableImage(cgImage: $0.value) }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let aligned = StereoComposer.aligned(parts.map(\.cgImage)).map(SendableImage.init(cgImage:))
+            await self?.showStereo(aligned, group: group, count: parts.count)
+        }
+    }
+
+    private func showStereo(_ frames: [SendableImage], group: UUID, count: Int) {
+        guard stereoGroup == group, stereoParts.count == count else { return }
+        stereo = frames.map(\.cgImage)
+    }
+
     // MARK: - Livebild
 
-    private func receive(frame data: Data) {
+    private func receive(frame data: Data, from id: String) {
         // Läuft noch eine Entwicklung, fällt dieses Bild weg: lieber weniger Bilder als alte.
-        guard !rendering, let status else { return }
-        rendering = true
-        frameCount &+= 1
+        guard let feed = feeds.first(where: { $0.id == id }), !feed.rendering, let status = feed.status else { return }
+        update(id) {
+            $0.rendering = true
+            $0.frameCount &+= 1
+        }
         let renderer = renderer
         let film = profiles.film(status.filmID)
         let lens = profiles.lens(status.lensID)
         let settings = DevelopmentSettings(filter: ColorFilter(rawValue: status.filter) ?? .neutral, aperture: status.aperture)
-        let seed = frameCount
+        let seed = feed.frameCount &+ 1
         Task.detached(priority: .userInitiated) { [weak self] in
             let result = Self.develop(data, renderer: renderer, film: film, lens: lens, settings: settings, seed: seed)
-            await self?.show(result)
+            await self?.show(result, for: id)
         }
     }
 
-    private func show(_ result: Developed?) {
-        rendering = false
-        guard let result, isConnected else { return }
-        image = result.image.cgImage
-        histogram = result.histogram
-        clipping = result.clipping?.cgImage
-        clippedShare = result.clippedShare
+    private func show(_ result: Developed?, for id: String) {
+        update(id) {
+            $0.rendering = false
+            guard let result, $0.phase == .connected else { return }
+            $0.image = result.image.cgImage
+            $0.histogram = result.histogram
+            $0.clipping = result.clipping?.cgImage
+            $0.clippedShare = result.clippedShare
+        }
     }
 
     private struct Developed: Sendable {
