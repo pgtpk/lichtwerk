@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **128 von 128 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **138 von 138 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -51,12 +51,40 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | **Übersicht** | Ersetzt Kachelansicht und Filmstreifen. Ein reines Raster im vollen Format 2:3, nur nach Zeit geordnet, die jüngste Aufnahme oben. Über alles hinweg gliedern Monate, in einem Monat Tage; die Überschrift nennt Zeitraum und Zahl |
 | **Dichte** | Ein, zwei, vier oder sechs Bilder je Reihe. Zwei Finger auseinander zeigt weniger Bilder größer, zusammen mehr kleiner; das Rastersymbol oben schaltet ebenfalls durch. Die Wahl bleibt erhalten |
 | **Zeitfilter** | Links oben steht der Zeitraum. Seitlich darüber wischen geht durch die Monate mit Aufnahmen, eine Skala zeigt dabei die Nachbarn; fest drücken kehrt zu „Alles" zurück. Dieselbe Geste wie bei den Werten im Sucher. Das Blättern im Einzelbild folgt dem Zeitraum |
-| **Favoriten** | tragen eine rote Ecke oben rechts. Jede als Favorit markierte Aufnahme wird entwickelt in die Fotos-App gesichert, einmal je Aufnahme. Bereits vorhandene Favoriten folgen beim Öffnen des Archivs |
+| **Favoriten** | tragen unten rechts ein kleines rotes Herz. Jede als Favorit markierte Aufnahme wird entwickelt in die Fotos-App gesichert, einmal je Aufnahme. Bereits vorhandene Favoriten folgen beim Öffnen des Archivs |
 | **Ladezeit** | Entwickelte Miniaturen liegen auf der Platte und stehen beim nächsten Öffnen sofort. Nur beim ersten Mal, und nach jeder Änderung an Entwicklung oder Profilen, rechnet die App neu |
 | Übergang | Die Übersicht bleibt unter dem Einzelbild stehen. Öffnen und Schließen ist ein Überblenden mit leichtem Zoom; zusammenziehen schließt schon während der Geste |
 | **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Unten: teilen oder sichern (HEIF, JPEG), Kontaktbogen der Auswahl als JPEG oder PDF, löschen mit Rückfrage |
 
 **Berechtigung:** `NSPhotoLibraryAddUsageDescription` (Fotos, nur hinzufügen). iOS fragt beim ersten Favoriten. Lesen oder löschen kann die App in Fotos nichts: Wer ein Herz wieder entfernt, behält das Bild dort.
+
+## iCloud
+
+| Funktion | Anmerkung |
+|---|---|
+| **Ablage** | Ist der Nutzer bei iCloud angemeldet, liegt das Archiv im iCloud-Ordner der App (Container `iCloud.pgtk.lichtwerk`): Originale, Aufnahmedaten, Rollen, Rezepte. Den Abgleich übernimmt iOS. Ohne iCloud liegt alles wie bisher auf dem Gerät |
+| Umzug | Beim ersten Start mit iCloud zieht das bisherige Archiv dorthin um. Vorhandenes wird nie überschrieben |
+| **Speicher sparen** | Ältere Originale werden vom Gerät genommen, sobald sie vollständig in iCloud liegen; die jüngsten 40 bleiben. Abschaltbar in den Einstellungen |
+| Zurückholen | Wird ein ausgelagertes Original gebraucht (Einzelbild, Darkroom, Export), lädt die App es und wartet bis zu 30 Sekunden. Die Übersicht braucht es nicht: Miniaturen liegen auf dem Gerät |
+| Anzeige | Einstellungen nennen, ob iCloud aktiv ist. Die Aufnahmedaten nennen, ob das Original auf dem Gerät oder in iCloud liegt |
+
+**Konfiguration:** Berechtigungen in `ci/Form35.entitlements` (iCloud Documents, ein Container). Im Entwickler-Account ist bei der App-ID die Fähigkeit iCloud mit diesem Container eingeschaltet. Der TestFlight-Workflow trägt die Berechtigungen vor dem Export in das unsignierte Archiv ein.
+
+**Grenzen, bekannt:**
+- **Am Gerät ungeprüft.** Der ganze Weg ist ohne iCloud-Konto gebaut: Signatur mit Berechtigung, Umzug, Auslagern, Zurückholen. Geprüft ist nur, dass ohne iCloud alles beim Alten bleibt.
+- Ohne Netz ist ein ausgelagertes Bild nur als Miniatur da.
+- Meldet sich der Nutzer von iCloud ab, ist das Archiv auf dem Gerät nicht mehr zu sehen, bis er sich wieder anmeldet.
+- Alben ohne Aufnahmen und die Einstellungen gleichen sich nicht ab; Tags an Aufnahmen schon.
+- Änderungen eines zweiten Geräts erscheinen erst, wenn die App wieder in den Vordergrund kommt.
+
+## Alben und Suche
+
+| Funktion | Anmerkung |
+|---|---|
+| **Album** | Ein Album ist ein Tag mit eigenem Namen. Plus in der Übersicht legt eines an; danach wählt man die Aufnahmen und bestätigt mit „Fertig". In der Mehrfachauswahl teilt das Plus unten die gewählten Aufnahmen einem vorhandenen oder neuen Album zu |
+| **Bausteine** | Die Suche setzt Bausteine, die gemeinsam gelten: Tags, Alben und Zeiträume. Sie stehen als orange Kapseln über den Bildern; ein Tipp entfernt einen |
+| **Datum** | Die Suche liest „31.12.2026", „31. Dezember", „Dezember 2026", „12/2026", „2026", „heute", „gestern" und Zeiträume wie „Dezember 2026 bis Januar 2027" |
+| Vorschläge | Ohne Eingabe die Alben; bei einer Eingabe das erkannte Datum und passende Tags |
 
 ## Objektive
 
@@ -176,7 +204,10 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 27a. Zeitfilter: Lässt sich der Zeitraum durch Wischen über die Überschrift wechseln?
 27b. Favorit setzen: Fragt iOS nach Fotos, und liegt das Bild danach dort?
 27c. Objektive: Sind die sieben im Sucher klar zu unterscheiden? Ist SWIRL zu stark oder zu schwach?
-27d. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
+27d. iCloud: Nennen die Einstellungen „Das Archiv liegt in iCloud"? Erscheinen die bisherigen Aufnahmen nach dem Start wieder? Steht bei älteren Aufnahmen nach einiger Zeit „in iCloud", und öffnen sie sich trotzdem?
+27e. Suche: Findet „Dezember 2026 bis Januar 2027" die richtigen Bilder? Lassen sich zwei Bausteine kombinieren?
+27f. Album anlegen, Bilder wählen, „Fertig": Tragen die Bilder das Album?
+27g. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
 28. Mehrfachauswahl: Kommen alle gewählten Bilder im Share Sheet an, lässt sich „Bilder sichern" wählen?
 29. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
