@@ -22,6 +22,8 @@ struct ArchiveScreen: View {
     @State private var confirmDeletePicked = false
     /// Rezept, das auf die Auswahl angewendet werden soll; wartet auf die Bestätigung.
     @State private var pendingRecipe: Recipe?
+    /// Ansichten eines 3D-Bilds, das gerade groß gezeigt wird.
+    @State private var stereo: [CGImage] = []
     @AppStorage("form35.export.original") private var withOriginal = false
     @State private var progress: String?
     /// Bilder je Reihe in der Übersicht.
@@ -120,6 +122,12 @@ struct ArchiveScreen: View {
         }
         .onChange(of: app.archiveShotID) { _, id in
             if let id { selection = id }
+        }
+        .overlay {
+            if stereo.count > 1 {
+                stereoViewer
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
         }
         .sheet(item: $share) { item in
             ActivitySheet(urls: item.urls)
@@ -233,6 +241,10 @@ struct ArchiveScreen: View {
                         Button(format.title) { export(shot, format: format) }
                     }
                     Button("Nur das Original") { exportOriginal(shot) }
+                    if shot.hasDepth {
+                        // Die Tiefenkarte der Aufnahme genügt für ein räumliches Bild.
+                        Button("3D-Wackelbild") { showDepth(shot) }
+                    }
                     Divider()
                     Toggle("Original beilegen", isOn: $withOriginal)
                 } label: {
@@ -936,8 +948,7 @@ struct ArchiveScreen: View {
                 if (2...4).contains(picked.count) {
                     // Derselbe Augenblick aus benachbarten Blickwinkeln wird räumlich.
                     Divider()
-                    Button("3D-Wackelbild (GIF)") { exportStereo(anaglyph: false) }
-                    Button("3D für Rot-Cyan-Brille (JPEG)") { exportStereo(anaglyph: true) }
+                    Button("3D-Wackelbild") { showStereo() }
                 }
                 Divider()
                 Button("Kontaktbogen als JPEG") { exportSheet(pdf: false) }
@@ -1058,9 +1069,9 @@ struct ArchiveScreen: View {
         }
     }
 
-    /// Legt zwei bis vier gewählte Aufnahmen aufeinander: als Wackelbild oder als Anaglyphe aus der äußersten linken
-    /// und rechten. Die Reihenfolge folgt den Kameras A bis D, sonst der Zeit.
-    private func exportStereo(anaglyph: Bool) {
+    /// Legt zwei bis vier gewählte Aufnahmen am Motiv aufeinander und zeigt sie als Wackelbild.
+    /// Die Reihenfolge folgt den Kameras A bis D, sonst der Zeit.
+    private func showStereo() {
         guard let developer = app.developer else { return }
         func camera(_ shot: ShotRecord) -> String { shot.tags?.first { $0.hasPrefix("Kamera ") } ?? "" }
         let shots = library.shots.filter { picked.contains($0.id) }
@@ -1074,26 +1085,97 @@ struct ArchiveScreen: View {
                 if let image = await developer.image(for: shot, maxLongSide: 1600) { images.append(image) }
             }
             let developed = images
+            let frames = await Task.detached(priority: .userInitiated) {
+                developed.count > 1 ? StereoComposer.aligned(developed.map(\.cgImage)).map(SendableImage.init(cgImage:)) : []
+            }.value
+            busy = false
+            progress = nil
+            present(frames)
+        }
+    }
+
+    /// Räumliche Ansichten aus einer einzigen Aufnahme mit Tiefenkarte.
+    private func showDepth(_ shot: ShotRecord) {
+        guard let developer = app.developer else { return }
+        busy = true
+        Task {
+            let frames = await developer.depthFrames(for: shot)
+            busy = false
+            present(frames)
+        }
+    }
+
+    private func present(_ frames: [SendableImage]) {
+        if frames.count > 1 {
+            withAnimation(Motion.settle) { stereo = frames.map(\.cgImage) }
+        } else {
+            library.notice = "Das 3D-Bild ließ sich nicht erstellen."
+        }
+    }
+
+    private func shareStereo(anaglyph: Bool) {
+        let frames = stereo.map(SendableImage.init(cgImage:))
+        busy = true
+        Task {
             let url = await Task.detached(priority: .userInitiated) { () -> URL? in
-                guard developed.count > 1 else { return nil }
-                let frames = StereoComposer.aligned(developed.map(\.cgImage))
                 if anaglyph {
-                    guard let left = frames.first, let right = frames.last,
+                    guard let left = frames.first?.cgImage, let right = frames.last?.cgImage,
                           let image = StereoComposer.anaglyph(left: left, right: right),
                           let data = try? Exporter.data(image: image, format: .jpeg, metadata: [:])
                     else { return nil }
                     return try? Exporter.writeTemporary(data, name: "form35-3d-anaglyph.jpg")
                 }
-                guard let data = StereoComposer.gif(frames) else { return nil }
+                guard let data = StereoComposer.gif(frames.map(\.cgImage)) else { return nil }
                 return try? Exporter.writeTemporary(data, name: "form35-3d.gif")
             }.value
             busy = false
-            progress = nil
             if let url {
                 share = ShareItem(url: url)
             } else {
-                library.notice = "Das 3D-Bild ließ sich nicht erstellen. Die Aufnahmen müssen dasselbe Format haben."
+                library.notice = "Das 3D-Bild ließ sich nicht sichern."
             }
+        }
+    }
+
+    /// Das Wackelbild groß, mit Teilen und Schließen.
+    private var stereoViewer: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black
+            WiggleView(frames: stereo)
+                .padding(.top, insets.top + MenuBar.height + Spacing.s)
+                .padding(.bottom, insets.bottom + Spacing.s)
+                .padding(.horizontal, Spacing.s)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                Menu {
+                    Button("Wackelbild (GIF)") { shareStereo(anaglyph: false) }
+                    Button("Für Rot-Cyan-Brille (JPEG)") { shareStereo(anaglyph: true) }
+                } label: {
+                    Image(systemName: busy ? "ellipsis" : "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ivory)
+                        .frame(width: 38, height: 38)
+                        .background(Palette.carbon.opacity(0.7))
+                        .clipShape(Circle())
+                        .frame(width: Spacing.touch, height: Spacing.touch)
+                }
+                .disabled(busy)
+                .accessibilityLabel("3D-Bild teilen oder sichern")
+                Button {
+                    withAnimation(Motion.settle) { stereo = [] }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Palette.ivory)
+                        .frame(width: 38, height: 38)
+                        .background(Palette.carbon.opacity(0.7))
+                        .clipShape(Circle())
+                        .frame(width: Spacing.touch, height: Spacing.touch)
+                }
+                .accessibilityLabel("3D-Bild schließen")
+            }
+            .padding(.top, insets.top + MenuBar.height + Spacing.xs)
+            .padding(.trailing, Spacing.s)
         }
     }
 

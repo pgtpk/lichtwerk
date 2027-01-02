@@ -20,6 +20,8 @@ struct LiveScreen: View {
     @State private var dragStart: Int?
     @State private var sentIndex = 0
     @State private var hideScale: Task<Void, Never>?
+    /// Einrichthilfe für 3D: das Bild der Nachbarkamera liegt halb durchsichtig über dem gewählten.
+    @State private var onion = false
 
     /// Mit mehreren Kameras: Der Auslöser löst alle gemeinsam aus.
     @AppStorage("form35.live.together") private var together = true
@@ -81,10 +83,16 @@ struct LiveScreen: View {
         .animation(Motion.settle, value: monitor.state)
         .animation(Motion.fade, value: showsLast)
         .animation(Motion.fade, value: monitor.notice)
-        .onAppear { monitor.start() }
+        .onAppear {
+            monitor.start()
+            monitor.setWatching(true)
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onDisappear {
+            // Die Kameras bleiben verbunden; nur das Livebild ruht, bis der Bereich wieder offen ist.
             returnTask?.cancel()
-            monitor.stop()
+            monitor.setWatching(false)
+            UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: monitor.shotCount) { _, _ in
             // Die neue Aufnahme zeigt sich kurz von selbst, dann kehrt das Livebild zurück.
@@ -92,8 +100,14 @@ struct LiveScreen: View {
             returnTask?.cancel()
             returnTask = Task {
                 try? await Task.sleep(for: .seconds(2.5))
-                if !Task.isCancelled { showsLast = false }
+                if !Task.isCancelled, monitor.stereo.count < 2 { showsLast = false }
             }
+        }
+        .onChange(of: monitor.stereo.count) { _, count in
+            // Ein Wackelbild bleibt stehen, bis es weggetippt wird.
+            guard count > 1 else { return }
+            returnTask?.cancel()
+            showsLast = true
         }
         .background {
             // Tastatur: Leertaste löst aus, L zeigt die letzte Aufnahme, G das Raster.
@@ -187,20 +201,31 @@ struct LiveScreen: View {
             ZStack {
                 if !frames.isEmpty {
                     // Die Bilder aller Kameras im Wechsel: Der Raum wird sichtbar.
-                    TimelineView(.periodic(from: .now, by: 0.16)) { context in
-                        let order = StereoMath.sweep(count: frames.count)
-                        let step = Int(context.date.timeIntervalSinceReferenceDate / 0.16) % max(order.count, 1)
-                        Image(decorative: frames[order[step]], scale: 1)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    }
-                    .transition(.opacity)
+                    WiggleView(frames: frames)
+                        .transition(.opacity)
                 } else if let shown {
                     Image(decorative: shown, scale: 1)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
+                        // Bei einem Abriss bleibt das letzte Bild gedämpft stehen und das neue blendet darüber.
+                        .opacity(feed?.phase == .reconnecting ? 0.5 : 1)
                         .id(showsLast)
                         .transition(.opacity)
+                }
+                if onion, !showsLast, !loupeActive,
+                   let other = monitor.connectedFeeds.first(where: { $0.id != feed?.id })?.image {
+                    // Einrichthilfe: das Bild der Nachbarkamera halb durchsichtig darüber.
+                    Image(decorative: other, scale: 1)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .opacity(0.5)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+                if showsLast {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggleLast() }
                 }
                 if !showsLast {
                     if warning, let mask = feed?.clipping, !loupeActive {
@@ -245,6 +270,8 @@ struct LiveScreen: View {
             .aspectRatio(Self.frameAspect, contentMode: .fit)
             .background(Palette.carbon)
             .animation(Motion.quick, value: adjusting)
+            .animation(Motion.settle, value: feed?.phase)
+            .animation(Motion.fade, value: onion)
             .animation(Motion.fade, value: overlayLabel)
 
             HStack {
@@ -490,6 +517,9 @@ struct LiveScreen: View {
             aid("squareshape.split.3x3", "Raster", on: grid) { grid.toggle() }
             aid("level", "Horizont", on: level) { level.toggle() }
             aid("sun.max", "Warnung bei ausgefressenen Lichtern", on: warning) { warning.toggle() }
+            if monitor.connectedFeeds.count > 1 {
+                aid("square.on.square", "Nachbarkamera überlagern", on: onion) { onion.toggle() }
+            }
             aid("arrow.triangle.2.circlepath", status.front ? "Zur Rückkamera" : "Zur Frontkamera", on: false) { monitor.flip() }
         }
     }

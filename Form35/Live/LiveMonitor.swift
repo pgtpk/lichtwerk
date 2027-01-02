@@ -81,6 +81,8 @@ final class LiveMonitor {
     private var records: [UUID: (record: ShotRecord, feed: String)] = [:]
     private var groups: [UUID: UUID] = [:]
     private var stereoGroup: UUID?
+    /// Ob gerade jemand das Livebild sieht. Sonst ruht es, die Verbindung bleibt.
+    private var watching = false
     private var stereoParts: [String: CGImage] = [:]
 
     init(renderer: FilmRenderer?, profiles: ProfileLibrary) {
@@ -142,6 +144,27 @@ final class LiveMonitor {
         stereoParts = [:]
     }
 
+    /// Der Bereich Live ist zu sehen oder verlassen: Das Livebild läuft oder ruht, die Kameras bleiben verbunden.
+    func setWatching(_ on: Bool) {
+        guard watching != on else { return }
+        watching = on
+        for feed in connectedFeeds { link?.send(.message(.command(id: UUID(), .stream(on))), to: feed.id) }
+    }
+
+    /// Verbindet bekannte Kameras von selbst, sobald sie im Netz auftauchen, und holt abgerissene zurück.
+    private func reconnectKnown() {
+        let now = Date()
+        for camera in found {
+            if let feed = feeds.first(where: { $0.id == camera.id }) {
+                guard feed.phase == .reconnecting, now.timeIntervalSince(feed.lastInvite) > 2 else { continue }
+                update(feed.id) { $0.lastInvite = now }
+                link?.invite(camera)
+            } else if LiveTrust.cameras.contains(camera.id) {
+                connect(to: camera)
+            }
+        }
+    }
+
     func connect(to camera: LiveLink.Peer) {
         guard let link, feeds.count < LiveProtocol.maximumCameras, !feeds.contains(where: { $0.id == camera.id }) else { return }
         let used = Set(feeds.map(\.letter))
@@ -151,12 +174,15 @@ final class LiveMonitor {
         feeds.append(feed)
         feeds.sort { $0.letter < $1.letter }
         if focusID == nil || focus?.phase != .connected { focusID = camera.id }
+        LiveTrust.cameras.add(id: camera.id, name: camera.name)
         link.invite(camera)
     }
 
     /// Trennt eine Kamera; die übrigen bleiben.
     func disconnect(_ id: String) {
         link?.send(.message(.bye), to: id)
+        // Von Hand getrennt: Diese Kamera kommt nicht von selbst zurück.
+        LiveTrust.cameras.remove(id)
         remove(id)
     }
 
@@ -174,6 +200,7 @@ final class LiveMonitor {
         switch event {
         case .found(let peers):
             found = peers
+            reconnectKnown()
         case .connecting:
             break
         case .connected(let peer):
@@ -183,6 +210,7 @@ final class LiveMonitor {
                 $0.clock = ClockSync()
             }
             link?.send(.message(.hello(version: LiveProtocol.version, name: UIDevice.current.name)), to: peer.id)
+            link?.send(.message(.command(id: UUID(), .stream(watching))), to: peer.id)
         case .disconnected(let peer):
             guard let feed = feeds.first(where: { $0.id == peer.id }) else { return }
             switch feed.phase {
@@ -194,6 +222,7 @@ final class LiveMonitor {
                     $0.loupe = false
                 }
             case .connecting:
+                LiveTrust.cameras.remove(peer.id)
                 remove(peer.id)
                 notice = "\(feed.name) hat die Verbindung nicht angenommen."
             case .reconnecting:
@@ -224,11 +253,9 @@ final class LiveMonitor {
             if now.timeIntervalSince(lostAt) > 45 {
                 remove(feed.id)
                 notice = "Die Verbindung zu \(feed.name) ist abgerissen."
-            } else if now.timeIntervalSince(feed.lastInvite) > 4, let camera = found.first(where: { $0.id == feed.id }) {
-                update(feed.id) { $0.lastInvite = now }
-                link?.invite(camera)
             }
         }
+        reconnectKnown()
         // Zu Beginn dicht, danach gelegentlich: Die Uhren zweier Geräte laufen langsam auseinander.
         let uptime = ProcessInfo.processInfo.systemUptime
         pings = pings.filter { uptime - $0.value.sent < 5 }
@@ -324,6 +351,8 @@ final class LiveMonitor {
             guard let record = try? JSONDecoder().decode(ShotRecord.self, from: data) else { return }
             records[record.id] = (record, id)
         case .bye:
+            // Die Kamera hat sich verabschiedet; sie wird erst auf Wunsch wieder verbunden.
+            LiveTrust.cameras.remove(id)
             remove(id)
         case .command, .ping:
             break
@@ -374,7 +403,7 @@ final class LiveMonitor {
 
     private func receive(frame data: Data, from id: String) {
         // Läuft noch eine Entwicklung, fällt dieses Bild weg: lieber weniger Bilder als alte.
-        guard let feed = feeds.first(where: { $0.id == id }), !feed.rendering, let status = feed.status else { return }
+        guard watching, let feed = feeds.first(where: { $0.id == id }), !feed.rendering, let status = feed.status else { return }
         update(id) {
             $0.rendering = true
             $0.frameCount &+= 1

@@ -253,3 +253,22 @@ struct ZoomableImage: UIViewRepresentable {
         }
     }
 }
+
+/// Ein Wackelbild: benachbarte Ansichten im Wechsel, hin und zurück. So wird der Raum ohne Brille sichtbar.
+struct WiggleView: View {
+    let frames: [CGImage]
+    var interval = 0.14
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: interval)) { context in
+            let order = StereoMath.sweep(count: frames.count)
+            if !order.isEmpty {
+                let step = Int(context.date.timeIntervalSinceReferenceDate / interval) % order.count
+                Image(decorative: frames[order[step]], scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        }
+        .accessibilityLabel("Räumliches Wackelbild aus \(frames.count) Ansichten")
+    }
+}

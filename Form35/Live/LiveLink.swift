@@ -20,7 +20,7 @@ final class LiveLink: NSObject, @unchecked Sendable {
     enum Event: Sendable {
         case found([Peer])
         /// Ein Monitor möchte sich verbinden. Die Antwort entscheidet.
-        case invitation(name: String, respond: @Sendable (Bool) -> Void)
+        case invitation(name: String, id: String, respond: @Sendable (Bool) -> Void)
         case connecting(Peer)
         case connected(Peer)
         case disconnected(Peer)
@@ -115,7 +115,8 @@ final class LiveLink: NSObject, @unchecked Sendable {
     func invite(_ peer: Peer) {
         let (browser, target) = lock.withLock { (self.browser, found[peer.id]) }
         guard let browser, let target else { return }
-        browser.invitePeer(target, to: session, withContext: nil, timeout: 20)
+        // Die eigene Kennung geht mit, damit die Kamera ein gekoppeltes Studio wiedererkennt.
+        browser.invitePeer(target, to: session, withContext: Data(deviceID.utf8), timeout: 20)
     }
 
     var isConnected: Bool { !session.connectedPeers.isEmpty }
@@ -187,7 +188,8 @@ extension LiveLink: MCNearbyServiceAdvertiserDelegate {
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
                     withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         let answer = Answer(handler: invitationHandler, session: session)
-        emit(.invitation(name: peerID.displayName) { accept in answer.give(accept) })
+        let id = context.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        emit(.invitation(name: peerID.displayName, id: id) { accept in answer.give(accept) })
     }
 
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {

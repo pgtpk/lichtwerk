@@ -78,6 +78,74 @@ final class StereoTests: XCTestCase {
         XCTAssertLessThan(after, before * 0.3, "vorher \(before), nachher \(after)")
     }
 
+    func testAlignmentUndoesTurnAndScale() throws {
+        let scene = try pattern(width: 320, height: 460)
+        let reference = try XCTUnwrap(scene.cropping(to: CGRect(x: 40, y: 50, width: 240, height: 360)))
+        // Dieselbe Szene, leicht gedreht, größer und versetzt: wie aus einer zweiten Hand.
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 240, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.translateBy(x: 120, y: 180)
+        context.rotate(by: 2.5 * .pi / 180)
+        context.scaleBy(x: 1.04, y: 1.04)
+        context.translateBy(x: -120 + 5, y: -180 - 4)
+        context.draw(scene, in: CGRect(x: -40, y: -50, width: 320, height: 460))
+        let floating = try XCTUnwrap(context.makeImage())
+        let region = CGRect(x: 40, y: 60, width: 160, height: 240)
+        let before = StereoComposer.difference(reference, floating, in: region)
+        guard StereoComposer.homography(of: floating, relativeTo: reference, in: region) != nil else {
+            throw XCTSkip("Vision richtet in dieser Umgebung keine Bilder aus.")
+        }
+        let result = StereoComposer.registered(floating, to: reference, in: region)
+        let after = StereoComposer.difference(reference, result.image, in: region)
+        XCTAssertLessThan(after, before * 0.5, "vorher \(before), nachher \(after)")
+        XCTAssertGreaterThan(result.valid.width, 120)
+    }
+
+    func testRegistrationNeverMakesItWorse() throws {
+        let scene = try pattern(width: 240, height: 360)
+        let region = CGRect(x: 60, y: 90, width: 120, height: 180)
+        let result = StereoComposer.registered(scene, to: scene, in: region)
+        XCTAssertEqual(StereoComposer.difference(scene, result.image, in: region), 0, accuracy: 1.5)
+    }
+
+    func testDepthMovesNearAndFarApartAndKeepsTheFocusStill() throws {
+        // Links nah, rechts fern, in der Mitte die Schärfeebene.
+        let width = 60
+        let height = 40
+        var values = [Float](repeating: 0.5, count: 6 * 4)
+        for y in 0..<4 {
+            values[y * 6] = 1
+            values[y * 6 + 1] = 1
+            values[y * 6 + 4] = 0
+            values[y * 6 + 5] = 0
+        }
+        let depth = try XCTUnwrap(DepthMap(width: 6, height: 4, values: values))
+        let relief = DepthParallax.relief(depth, width: width, height: height, focus: 0.5)
+        XCTAssertEqual(relief[20 * width + 2], 0.5, accuracy: 0.01)
+        XCTAssertEqual(relief[20 * width + 30], 0, accuracy: 0.01)
+        XCTAssertEqual(relief[20 * width + 57], -0.5, accuracy: 0.01)
+
+        // Ein Verlauf von links nach rechts: Verschobene Stellen bekommen einen anderen Wert.
+        var source = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                for channel in 0..<3 { source[(y * width + x) * 4 + channel] = UInt8(x * 4) }
+            }
+        }
+        let moved = DepthParallax.shifted(source, relief: relief, width: width, height: height, amount: 6)
+        let row = 20 * width
+        XCTAssertEqual(moved[(row + 30) * 4], source[(row + 30) * 4])
+        XCTAssertGreaterThan(moved[(row + 5) * 4], source[(row + 5) * 4])
+        XCTAssertLessThan(moved[(row + 55) * 4], source[(row + 55) * 4])
+        XCTAssertEqual(DepthParallax.shifted(source, relief: relief, width: width, height: height, amount: 0), source)
+
+        let image = try pattern(width: width, height: height)
+        XCTAssertEqual(DepthParallax.frames(image: image, depth: depth, focus: 0.5, count: 5).count, 5)
+        XCTAssertTrue(DepthParallax.frames(image: image, depth: depth, focus: 0.5, count: 1).isEmpty)
+    }
+
     func testAnaglyphTakesRedFromTheLeft() throws {
         func plain(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) throws -> CGImage {
             let context = try XCTUnwrap(CGContext(

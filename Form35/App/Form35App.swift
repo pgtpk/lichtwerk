@@ -140,8 +140,8 @@ struct RootView: View {
                 }
             case .background:
                 app.camera.suspend()
-                // Im Hintergrund gibt es kein Livebild; das iPhone verschwindet aus dem Netz.
-                app.liveHost?.stop()
+                // Im Hintergrund gibt es kein Livebild. Die Leitung ruht; das Studio verbindet sich danach von selbst.
+                app.liveHost?.suspend()
             default:
                 break
             }

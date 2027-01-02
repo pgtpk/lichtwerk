@@ -117,10 +117,27 @@ final class Developer: Sendable {
 
     /// Die Aufnahme klein und ohne Ausschnitt und gemaltes Licht: die Vorlage, an der der Ausschnitt vorgeschlagen wird.
     func analysisImage(for shot: ShotRecord) async -> SendableImage? {
+        await unframedImage(for: shot, maxLongSide: 512)
+    }
+
+    /// Entwickelt ohne Ausschnitt und gemaltes Licht: So deckt sich das Bild mit seiner Tiefenkarte.
+    func unframedImage(for shot: ShotRecord, maxLongSide: Int) async -> SendableImage? {
         var plain = shot
         plain.settings.reframe = nil
         plain.settings.light = nil
-        return await image(for: plain, maxLongSide: 512)
+        return await image(for: plain, maxLongSide: maxLongSide)
+    }
+
+    /// Räumliche Ansichten einer Aufnahme mit Tiefenkarte. Leer, wenn sie keine hat.
+    func depthFrames(for shot: ShotRecord, maxLongSide: Int = 1080) async -> [SendableImage] {
+        guard shot.hasDepth, let image = await unframedImage(for: shot, maxLongSide: maxLongSide) else { return [] }
+        let url = originalURL(shot)
+        return await Task.detached(priority: .userInitiated) {
+            guard let map = DepthLoader.load(url: url)?.cropped(to: shot.crop) else { return [] }
+            let point = CGPoint(x: shot.settings.focusX ?? 0.5, y: shot.settings.focusY ?? 0.5)
+            let focus = map.normalized(map.disparity(at: point))
+            return DepthParallax.frames(image: image.cgImage, depth: map, focus: focus).map(SendableImage.init(cgImage:))
+        }.value
     }
 
     /// Lädt und entwickelt in einem Schritt, für Miniaturen und Export.

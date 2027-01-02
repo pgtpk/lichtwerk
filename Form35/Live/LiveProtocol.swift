@@ -4,7 +4,7 @@ import Foundation
 /// Das Protokoll zwischen iPhone (Kamera) und iPad (Monitor). Versioniert: Geräte mit verschiedener Version
 /// verbinden sich nicht, statt einander falsch zu verstehen.
 enum LiveProtocol {
-    static let version = 2
+    static let version = 3
     /// Name des Dienstes im lokalen Netz.
     static let service = "form35-live"
     /// So lange wartet der Monitor auf die Bestätigung eines Befehls.
@@ -52,6 +52,8 @@ enum LiveCommand: Codable, Equatable, Sendable {
     /// Lupe: Die Kamera schickt nur noch die Umgebung dieses Punkts, in voller Schärfe. Lage im Rahmen, 0…1.
     case loupe(x: Double, y: Double)
     case loupeOff
+    /// Livebild an oder aus: Schaut am Studio gerade niemand zu, ruht es, die Verbindung bleibt.
+    case stream(Bool)
 }
 
 enum LiveMessage: Codable, Equatable, Sendable {
@@ -122,6 +124,49 @@ struct CommandLedger: Sendable {
         seen.append(id)
         if seen.count > capacity { seen.removeFirst(seen.count - capacity) }
         return true
+    }
+}
+
+/// Geräte, denen einmal vertraut wurde. Ein gekoppeltes iPad verbindet sich danach ohne Rückfrage, eine bekannte
+/// Kamera wird vom Studio von selbst wieder verbunden.
+struct LiveTrust {
+    struct Device: Identifiable, Equatable, Sendable {
+        let id: String
+        let name: String
+    }
+
+    private let defaults: UserDefaults
+    private let key: String
+
+    init(key: String, defaults: UserDefaults = .standard) {
+        self.key = key
+        self.defaults = defaults
+    }
+
+    /// iPads, die sich mit dieser Kamera verbinden dürfen.
+    static let monitors = LiveTrust(key: "form35.live.trusted")
+    /// Kameras, die dieses Studio von selbst wieder verbindet.
+    static let cameras = LiveTrust(key: "form35.live.cameras")
+
+    private var stored: [String: String] { defaults.dictionary(forKey: key) as? [String: String] ?? [:] }
+
+    var devices: [Device] {
+        stored.map { Device(id: $0.key, name: $0.value) }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+    }
+
+    func contains(_ id: String) -> Bool { stored[id] != nil }
+
+    func add(id: String, name: String) {
+        guard !id.isEmpty else { return }
+        var all = stored
+        all[id] = name
+        defaults.set(all, forKey: key)
+    }
+
+    func remove(_ id: String) {
+        var all = stored
+        all[id] = nil
+        defaults.set(all, forKey: key)
     }
 }
 

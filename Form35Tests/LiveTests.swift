@@ -22,6 +22,7 @@ final class LiveTests: XCTestCase {
             .command(id: id, .toggleAuto(value: "shutter")),
             .command(id: id, .loupe(x: 0.25, y: 0.75)),
             .command(id: id, .loupeOff),
+            .command(id: id, .stream(false)),
             .command(id: id, .flip),
             .done(id: id),
             .shot(id: id, frame: 12, preview: Data([1, 2, 3]), group: nil),
@@ -128,6 +129,23 @@ final class LiveTests: XCTestCase {
         // Unsinnige Messungen zählen nicht.
         sync.add(sent: 13, received: 12, remote: 0)
         XCTAssertEqual(sync.samples, 3)
+    }
+
+    func testTrustIsKeptAndCanBeTakenBack() {
+        let defaults = UserDefaults(suiteName: "form35.tests.trust")!
+        defaults.removePersistentDomain(forName: "form35.tests.trust")
+        let trust = LiveTrust(key: "trusted", defaults: defaults)
+        XCTAssertFalse(trust.contains("a"))
+        trust.add(id: "b", name: "Studio")
+        trust.add(id: "a", name: "Atelier")
+        trust.add(id: "", name: "ohne Kennung")
+        XCTAssertTrue(trust.contains("a"))
+        XCTAssertEqual(trust.devices.map(\.name), ["Atelier", "Studio"])
+        // Ein zweiter Zugriff liest dasselbe: Das Vertrauen übersteht den Neustart.
+        XCTAssertTrue(LiveTrust(key: "trusted", defaults: defaults).contains("b"))
+        trust.remove("a")
+        XCTAssertFalse(trust.contains("a"))
+        XCTAssertEqual(trust.devices.count, 1)
     }
 
     func testDeviceIdentityIsStable() {

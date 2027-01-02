@@ -34,7 +34,9 @@ final class LiveHost {
     /// Gruppe, zu der die nächste Aufnahme gehört: gemeinsames Auslösen mehrerer Kameras.
     private var nextGroup: UUID?
     private let originalURL: (ShotRecord) -> URL?
-    private var remembered: (name: String, lostAt: Date)?
+    private var asking: (id: String, name: String)?
+    /// Gekoppelte iPads, für die Einstellungen.
+    private(set) var trusted = LiveTrust.monitors.devices
 
     init(camera: CameraModel, library: Library, developer: Developer?, frames: LiveFrameSource,
          originalURL: @escaping (ShotRecord) -> URL?) {
@@ -68,30 +70,51 @@ final class LiveHost {
         link?.stop()
         link = nil
         respond = nil
-        remembered = nil
         ended()
         state = .off
+    }
+
+    /// Die App geht in den Hintergrund: Die Leitung ruht ohne Abschied, das Studio verbindet sich beim Zurückkommen von selbst.
+    func suspend() {
+        guard link != nil else { return }
+        link?.stop()
+        link = nil
+        respond?(false)
+        respond = nil
+        ended()
+        state = .off
+    }
+
+    /// Nimmt einem iPad das Vertrauen wieder; es muss danach neu bestätigt werden.
+    func forget(_ id: String) {
+        LiveTrust.monitors.remove(id)
+        trusted = LiveTrust.monitors.devices
     }
 
     /// Antwort auf die Frage, ob sich der Monitor verbinden darf.
     func answer(_ accept: Bool) {
         respond?(accept)
         respond = nil
+        if accept, let asking {
+            // Einmal bestätigt, bleibt das iPad gekoppelt.
+            LiveTrust.monitors.add(id: asking.id, name: asking.name)
+            trusted = LiveTrust.monitors.devices
+        }
+        asking = nil
         if !accept, case .asking = state { state = .waiting }
     }
 
     /// Trennt den Monitor, bleibt aber sichtbar.
     func disconnect() {
-        remembered = nil
         link?.send(.message(.bye))
         link?.disconnect()
     }
 
     private func handle(_ event: LiveLink.Event) {
         switch event {
-        case .invitation(let name, let respond):
-            // Nach einem Abriss darf derselbe Monitor kurz ohne neue Frage zurück.
-            if let remembered, remembered.name == name, Date().timeIntervalSince(remembered.lostAt) < 120 {
+        case .invitation(let name, let id, let respond):
+            // Ein gekoppeltes iPad kommt ohne Rückfrage herein, auch nach einem Abriss.
+            if LiveTrust.monitors.contains(id) {
                 respond(true)
                 return
             }
@@ -101,16 +124,15 @@ final class LiveHost {
             }
             self.respond?(false)
             self.respond = respond
+            asking = (id, name)
             state = .asking(name)
         case .connecting:
             break
         case .connected(let peer):
             state = .connected(peer.name)
-            remembered = nil
             began()
         case .disconnected, .failed:
             guard link != nil else { return }
-            if case .connected(let name) = state { remembered = (name, Date()) }
             ended()
             state = .waiting
         case .packet(_, .message(let message)):
@@ -132,6 +154,8 @@ final class LiveHost {
             motion.startDeviceMotionUpdates()
         }
         frames.setEnabled(true)
+        // Solange ein Studio zuschaut, schläft das iPhone nicht ein.
+        UIApplication.shared.isIdleTimerDisabled = true
         ticker?.cancel()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -145,6 +169,7 @@ final class LiveHost {
         ticker?.cancel()
         ticker = nil
         frames.setEnabled(false)
+        UIApplication.shared.isIdleTimerDisabled = false
         if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
     }
 
@@ -220,7 +245,6 @@ final class LiveHost {
             if ledger.admit(id) { run(command) }
             link?.send(.message(.done(id: id)))
         case .bye:
-            remembered = nil
             link?.disconnect()
         case .status, .done, .shot, .record, .ping, .pong:
             break
@@ -254,6 +278,8 @@ final class LiveHost {
         case .loupeOff:
             loupe = nil
             tick()
+        case .stream(let on):
+            frames.setEnabled(on)
         }
     }
 }

@@ -299,6 +299,15 @@ struct SettingsSheet: View {
                     .font(Typography.label)
                     .foregroundStyle(theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+                // Gekoppelte iPads verbinden sich ohne Rückfrage. Hier lässt sich das zurücknehmen.
+                ForEach(app.liveHost?.trusted ?? []) { device in
+                    row(device.name) {
+                        Button("Entkoppeln") { app.liveHost?.forget(device.id) }
+                            .font(Typography.control)
+                            .foregroundStyle(Palette.signalRed)
+                            .buttonStyle(.plain)
+                    }
+                }
 
                 section("iCloud")
                 if app.usesCloud {
@@ -339,7 +348,7 @@ struct SettingsSheet: View {
 
     private var liveText: String {
         if case .connected(let name) = app.liveHost?.state { return "Verbunden mit „\(name)“." }
-        return "Ein iPad mit form35 in der Nähe zeigt dann das Livebild und kann auslösen. Jede Verbindung wird auf dem iPhone bestätigt; die Bilder bleiben zwischen den beiden Geräten."
+        return "Ein iPad mit form35 in der Nähe zeigt dann das Livebild und kann auslösen. Ein neues iPad wird einmal auf dem iPhone bestätigt und bleibt dann gekoppelt; die Bilder bleiben zwischen den Geräten."
     }
 
     private func section(_ title: String) -> some View {
