@@ -129,12 +129,13 @@ struct CommandLedger: Sendable {
 
 /// Geräte, denen einmal vertraut wurde. Ein gekoppeltes iPad verbindet sich danach ohne Rückfrage, eine bekannte
 /// Kamera wird vom Studio von selbst wieder verbunden.
-struct LiveTrust {
+struct LiveTrust: @unchecked Sendable {
     struct Device: Identifiable, Equatable, Sendable {
         let id: String
         let name: String
     }
 
+    // UserDefaults ist für gleichzeitigen Zugriff gebaut.
     private let defaults: UserDefaults
     private let key: String
 
