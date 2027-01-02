@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **138 von 138 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **145 von 145 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -57,6 +57,24 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 | **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Unten: teilen oder sichern (HEIF, JPEG), Kontaktbogen der Auswahl als JPEG oder PDF, löschen mit Rückfrage |
 
 **Berechtigung:** `NSPhotoLibraryAddUsageDescription` (Fotos, nur hinzufügen). iOS fragt beim ersten Favoriten. Lesen oder löschen kann die App in Fotos nichts: Wer ein Herz wieder entfernt, behält das Bild dort.
+
+## iPad
+
+Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone. Die Aufnahmen kommen über iCloud.
+
+| Funktion | Anmerkung |
+|---|---|
+| **Archiv** | Dieselbe Übersicht mit Zeitfilter, Suche, Alben und Mehrfachauswahl, mit zwei bis acht Bildern je Reihe. Alle Ausrichtungen |
+| **Vergleich** | Zwei bis vier Aufnahmen wählen, dann das Vergleichssymbol: Sie stehen groß nebeneinander. Ein Tipp öffnet eine im Darkroom |
+| **Teststreifen** | Im Darkroom neben „Zurück zum Original". Das Bild steht in fünf Streifen mit gestuftem Wert des gewählten Reglers, wie der Probestreifen unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert |
+| **Licht** | Eigenes Werkzeug: Abwedeln hellt auf, Nachbelichten dunkelt ab, gemalt mit Stift oder Finger. Der Druck des Stifts bestimmt die Stärke; drei Pinselbreiten. Die Maske gehört zur Entwicklung: nichtdestruktiv, im Verlauf rückgängig zu machen, und sie wandert über iCloud mit. Voller Ausschlag sind anderthalb Blenden |
+| Werkbank | schwebt als Platte unter dem Bild |
+
+**Grenzen, bekannt:**
+- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern, also Maske, Lichtdurchgang und Streifenwerte. Layout, Stift und Ausrichtungen sind ungeprüft.
+- Das iPad rechnet seine Miniaturen selbst und lädt dafür beim ersten Öffnen die Originale aus iCloud. Das dauert und braucht Netz.
+- Eine Aufnahme mit gemaltem Licht zeigt es auch auf dem iPhone; malen lässt es sich dort nicht.
+- Nicht gebaut: Leuchttisch mit frei verschiebbaren Bildern und Lupe, Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand, iPad als Sucher.
 
 ## iCloud
 
@@ -207,7 +225,8 @@ Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, 
 27d. iCloud: Nennen die Einstellungen „Das Archiv liegt in iCloud"? Erscheinen die bisherigen Aufnahmen nach dem Start wieder? Steht bei älteren Aufnahmen nach einiger Zeit „in iCloud", und öffnen sie sich trotzdem?
 27e. Suche: Findet „Dezember 2026 bis Januar 2027" die richtigen Bilder? Lassen sich zwei Bausteine kombinieren?
 27f. Album anlegen, Bilder wählen, „Fertig": Tragen die Bilder das Album?
-27g. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
+27g. iPad: Erscheinen die Aufnahmen des iPhones? Dreht sich die App mit? Malt der Stift im Werkzeug Licht, und folgt die Stärke dem Druck? Zeigt der Teststreifen fünf verschiedene Streifen?
+27h. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
 28. Mehrfachauswahl: Kommen alle gewählten Bilder im Share Sheet an, lässt sich „Bilder sichern" wählen?
 29. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
