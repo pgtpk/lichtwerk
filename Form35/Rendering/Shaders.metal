@@ -244,3 +244,13 @@ fragment float4 f35Bokeh(VertexOut in [[stage_in]], constant BokehUniforms &u [[
     float3 blurred = pow(acc / total, float3(1.0 / 2.2));
     return float4(mix(sharp, blurred, smoothstep(0.5, 1.5, px)), 1.0);
 }
+
+// Gemaltes Licht: hellt die Quelle nach einer Maske auf oder dunkelt sie ab. p.x ist der volle Ausschlag in Blenden.
+fragment float4 f35Light(VertexOut in [[stage_in]], constant float4 &p [[buffer(0)]],
+                         texture2d<float> src [[texture(0)]], texture2d<float> mask [[texture(1)]],
+                         sampler smp [[sampler(0)]]) {
+    float3 lin = pow(max(src.sample(smp, in.uv, level(0.0)).rgb, 0.0), float3(2.2));
+    float m = (mask.sample(smp, in.uv).r * 255.0 - 128.0) / 127.0;
+    lin *= exp2(m * p.x);
+    return float4(pow(clamp(lin, 0.0, 1.0), float3(1.0 / 2.2)), 1.0);
+}

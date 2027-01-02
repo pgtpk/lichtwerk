@@ -34,7 +34,11 @@ struct ArchiveScreen: View {
     @State private var albumName = ""
     @State private var assigning: String?
 
-    private static let densities = [1, 2, 4, 6]
+    /// Auf dem iPad: die gewählten Aufnahmen groß nebeneinander.
+    @State private var comparing: [ShotRecord] = []
+
+    /// Bilder je Reihe, zwischen denen die Übersicht wechselt. Das iPad hat Platz für mehr.
+    private static var densities: [Int] { AppModel.isPad ? [2, 3, 4, 6, 8] : [1, 2, 4, 6] }
 
     private var library: Library { app.library }
 
@@ -273,10 +277,11 @@ struct ArchiveScreen: View {
 
     /// Größe der Miniatur je Dichte: gerade so groß, wie das Bild auf dem Schirm steht.
     private var thumbnailSize: Int {
-        switch columns {
-        case 1: 1200
-        case 2: 600
-        default: 300
+        let perScreen = AppModel.isPad ? columns / 2 : columns
+        switch perScreen {
+        case ...1: return 1200
+        case 2: return 600
+        default: return 300
         }
     }
 
@@ -346,6 +351,8 @@ struct ArchiveScreen: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.immediately)
+                // Nach unten ziehen liest neu ein, was ein anderes Gerät über iCloud ergänzt hat.
+                .refreshable { await library.refresh() }
                 // Zwei Finger: auseinander zeigt weniger Bilder größer, zusammen mehr Bilder kleiner.
                 .simultaneousGesture(MagnifyGesture().onEnded { value in
                     if value.magnification > 1.2 { stepDensity(-1) }
@@ -370,6 +377,56 @@ struct ArchiveScreen: View {
         .animation(Motion.settle, value: selecting)
         .animation(Motion.quick, value: periodBand)
         .animation(Motion.quick, value: app.archiveTokens)
+        .overlay {
+            if !comparing.isEmpty {
+                comparison
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+        .animation(Motion.settle, value: comparing.map(\.id))
+    }
+
+    /// Vergleich auf dem iPad: zwei bis vier Aufnahmen nebeneinander, jede so groß wie möglich.
+    /// Ein Tipp auf ein Bild öffnet es im Darkroom.
+    private var comparison: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black
+            HStack(spacing: 6) {
+                ForEach(comparing) { shot in
+                    DevelopedImage(shot: shot, maxLongSide: 1200)
+                        .overlay(alignment: .bottomLeading) {
+                            TagLabel(text: String(format: "%03d · ", shot.frameNumber) + library.profiles.film(shot.filmID).name)
+                                .padding(Spacing.s)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            comparing = []
+                            endSelecting()
+                            withAnimation(Motion.settle) { app.openInDarkroom(shot) }
+                        }
+                        .accessibilityLabel("Aufnahme \(shot.frameNumber) im Darkroom öffnen")
+                }
+            }
+            .padding(.top, insets.top + MenuBar.height + Spacing.s)
+            .padding(.bottom, insets.bottom + Spacing.s)
+            .padding(.horizontal, Spacing.s)
+
+            Button {
+                comparing = []
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Palette.ivory)
+                    .frame(width: 38, height: 38)
+                    .background(Palette.carbon.opacity(0.7))
+                    .clipShape(Circle())
+                    .frame(width: Spacing.touch, height: Spacing.touch)
+            }
+            .padding(.top, insets.top + MenuBar.height + Spacing.xs)
+            .padding(.trailing, Spacing.s)
+            .accessibilityLabel("Vergleich schließen")
+        }
     }
 
     private var emptyText: String {
@@ -793,6 +850,21 @@ struct ArchiveScreen: View {
             }
             .accessibilityLabel("Gewählte Aufnahmen einem Album zuteilen")
             Spacer()
+            if AppModel.isPad {
+                Button {
+                    comparing = library.shots.filter { picked.contains($0.id) }
+                } label: {
+                    Image(systemName: "rectangle.split.2x1")
+                        .font(.system(size: 19, weight: .regular))
+                        .frame(width: 64, height: Spacing.touch)
+                        .contentShape(Rectangle())
+                }
+                .disabled(!(2...4).contains(picked.count))
+                .opacity((2...4).contains(picked.count) ? 1 : 0.45)
+                .accessibilityLabel("Gewählte Aufnahmen vergleichen")
+                .accessibilityHint("Zwei bis vier Aufnahmen")
+                Spacer()
+            }
             Menu {
                 ForEach(ExportFormat.allCases) { format in
                     Button(format.title) { sharePicked(format: format) }

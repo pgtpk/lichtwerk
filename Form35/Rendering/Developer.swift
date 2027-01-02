@@ -98,6 +98,10 @@ final class Developer: Sendable {
                     }
                 }
             }
+            // Danach das gemalte Licht, dann der Film.
+            if !before, let mask = settings.light, !mask.isNeutral {
+                source = renderer.light(source: source, mask: mask) ?? source
+            }
             return renderer.render(source: source, uniforms: uniforms, width: session.width, height: session.height)
                 .map(SendableImage.init(cgImage:))
         }.value

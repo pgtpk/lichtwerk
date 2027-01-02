@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Die Abhängigkeiten und der bereichsübergreifende Zustand der App.
 @MainActor
@@ -33,6 +34,11 @@ final class AppModel {
     var archiveGrid = false
     /// Das Archiv zeigt nur Favoriten, in den Kacheln wie beim Blättern.
     var archiveFavoritesOnly = false
+    /// Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone.
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    /// Die Bereiche, die es auf diesem Gerät gibt.
+    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom] : Tab.allCases }
+
     /// Suche im Archiv: gesetzte Bausteine (Tags, Alben, Zeiträume) und die laufende Eingabe.
     var archiveTokens: [SearchToken] = []
     var archiveQuery = ""
@@ -89,6 +95,11 @@ final class AppModel {
         let location = location
         camera.placeProvider = {
             UserDefaults.standard.bool(forKey: Pref.showLocation) ? location.place : nil
+        }
+        if Self.isPad {
+            // Das iPad öffnet mit der Übersicht des Archivs.
+            tab = .archive
+            archiveGrid = true
         }
     }
 

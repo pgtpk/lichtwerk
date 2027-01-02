@@ -16,6 +16,7 @@ final class FilmRenderer: @unchecked Sendable {
     private let previewPipeline: MTLRenderPipelineState
     private let stillPipeline: MTLRenderPipelineState
     private let bokehPipeline: MTLRenderPipelineState
+    private let lightPipeline: MTLRenderPipelineState
     private let sampler: MTLSamplerState
     private var textureCache: CVMetalTextureCache?
 
@@ -40,7 +41,8 @@ final class FilmRenderer: @unchecked Sendable {
               let vertex = library.makeFunction(name: "f35Vertex"),
               let highlights = library.makeFunction(name: "f35Highlights"),
               let film = library.makeFunction(name: "f35Film"),
-              let bokeh = library.makeFunction(name: "f35Bokeh")
+              let bokeh = library.makeFunction(name: "f35Bokeh"),
+              let light = library.makeFunction(name: "f35Light")
         else { return nil }
 
         func pipeline(_ fragment: MTLFunction, _ format: MTLPixelFormat) -> MTLRenderPipelineState? {
@@ -61,6 +63,7 @@ final class FilmRenderer: @unchecked Sendable {
               let previewPipeline = pipeline(film, .bgra8Unorm),
               let stillPipeline = pipeline(film, .rgba8Unorm),
               let bokehPipeline = pipeline(bokeh, .rgba8Unorm),
+              let lightPipeline = pipeline(light, .rgba8Unorm),
               let sampler = device.makeSamplerState(descriptor: samplerDescriptor)
         else { return nil }
 
@@ -70,6 +73,7 @@ final class FilmRenderer: @unchecked Sendable {
         self.previewPipeline = previewPipeline
         self.stillPipeline = stillPipeline
         self.bokehPipeline = bokehPipeline
+        self.lightPipeline = lightPipeline
         self.sampler = sampler
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
     }
@@ -236,6 +240,48 @@ final class FilmRenderer: @unchecked Sendable {
         encoder.setFragmentBytes(&parameters, length: MemoryLayout<BokehUniforms>.stride, index: 0)
         encoder.setFragmentTexture(source, index: 0)
         encoder.setFragmentTexture(depth, index: 1)
+        encoder.setFragmentSamplerState(sampler, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        if let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: target)
+            blit.endEncoding()
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        return commandBuffer.status == .completed ? target : nil
+    }
+
+    // MARK: - Gemaltes Licht
+
+    /// Hellt die Quelle nach der Maske auf oder dunkelt sie ab und gibt eine neue Quelle gleicher Größe zurück.
+    func light(source: MTLTexture, mask: LightMask) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm, width: LightMask.width, height: LightMask.height, mipmapped: false
+        )
+        descriptor.usage = .shaderRead
+        guard let maskTexture = device.makeTexture(descriptor: descriptor),
+              let target = makeTexture(width: source.width, height: source.height, format: .rgba8Unorm, mipmapped: true),
+              let commandBuffer = commandQueue.makeCommandBuffer()
+        else { return nil }
+        mask.data.withUnsafeBytes { bytes in
+            if let base = bytes.baseAddress {
+                maskTexture.replace(
+                    region: MTLRegionMake2D(0, 0, LightMask.width, LightMask.height), mipmapLevel: 0,
+                    withBytes: base, bytesPerRow: LightMask.width
+                )
+            }
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        var parameters = SIMD4<Float>(Float(LightMask.stops), 0, 0, 0)
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setRenderPipelineState(lightPipeline)
+        encoder.setFragmentBytes(&parameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.setFragmentTexture(maskTexture, index: 1)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()

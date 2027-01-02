@@ -18,6 +18,43 @@ struct DarkroomScreen: View {
     @State private var tool = Tool.adjustment(.exposure)
     @State private var recipeName = ""
     @Namespace private var toolSpace
+    /// Teststreifen: das Bild in fünf Streifen mit gestuftem Wert des gewählten Reglers.
+    @State private var stripsOn = false
+    @State private var strips: [CGImage] = []
+    /// Gemaltes Licht: Richtung und Breite des Pinsels, und wann die Vorschau zuletzt neu gerechnet wurde.
+    @State private var burning = false
+    @State private var brush = Brush.medium
+    @State private var draft: LightMask?
+    @State private var lastPaint = Date.distantPast
+
+    /// Breite des Pinsels als Anteil der Bildbreite.
+    private enum Brush: Double, CaseIterable, Identifiable {
+        case fine = 0.04, medium = 0.09, wide = 0.18
+
+        var id: Double { rawValue }
+
+        var title: String {
+            switch self {
+            case .fine: "Fein"
+            case .medium: "Mittel"
+            case .wide: "Breit"
+            }
+        }
+    }
+
+    private struct LightMode: Hashable, Identifiable {
+        let burning: Bool
+        var id: Bool { burning }
+        var title: String { burning ? "Nachbelichten" : "Abwedeln" }
+        static let all = [LightMode(burning: false), LightMode(burning: true)]
+    }
+
+    private struct StripKey: Hashable {
+        var on: Bool
+        var tool: Tool
+        var session: UUID?
+        var settings: DevelopmentSettings?
+    }
 
     private var library: Library { app.library }
 
@@ -25,6 +62,7 @@ struct DarkroomScreen: View {
     private enum Tool: Hashable {
         case adjustment(Adjustment)
         case bokeh
+        case light
         case filter
         case history
         case recipes
@@ -33,6 +71,7 @@ struct DarkroomScreen: View {
             switch self {
             case .adjustment(let adjustment): adjustment.title
             case .bokeh: "Bokeh"
+            case .light: "Licht"
             case .filter: "Filter"
             case .history: "Verlauf"
             case .recipes: "Rezepte"
@@ -52,8 +91,16 @@ struct DarkroomScreen: View {
             Color.clear.frame(height: insets.top + MenuBar.height + Spacing.xs)
             if let shot {
                 picture(shot)
-                bench(shot)
-                    .padding(.bottom, insets.bottom)
+                if AppModel.isPad {
+                    // Auf dem iPad schwebt die Werkbank als Platte unter dem Bild, statt die ganze Breite zu füllen.
+                    bench(shot)
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .frame(maxWidth: 700)
+                        .padding(.bottom, max(insets.bottom, Spacing.m))
+                } else {
+                    bench(shot)
+                        .padding(.bottom, insets.bottom)
+                }
             } else {
                 Text("Noch keine Aufnahme.")
                     .font(Typography.value)
@@ -65,6 +112,13 @@ struct DarkroomScreen: View {
         .task(id: app.darkroomShotID) { await open() }
         .task(id: RenderKey(shot: shot?.id, session: session?.shotID, settings: shot?.settings, before: showBefore)) {
             await render()
+        }
+        .task(id: StripKey(on: stripsOn, tool: tool, session: session?.shotID, settings: shot?.settings)) {
+            await renderStrips()
+        }
+        .onChange(of: tool) { _, _ in
+            stripsOn = false
+            draft = nil
         }
     }
 
@@ -105,6 +159,20 @@ struct DarkroomScreen: View {
                     .scaledToFit()
                     .padding(.vertical, Spacing.s)
                     .transition(.opacity)
+            }
+            if stripsOn, case .adjustment(let adjustment) = tool, strips.count == Self.stripOffsets.count,
+               let rect = imageRect(in: size) {
+                stripView(adjustment, shot: shot, rect: rect)
+                    .transition(.opacity)
+            }
+            if tool == .light, !showBefore, let rect = imageRect(in: size) {
+                // Stift oder Finger malen das Licht direkt ins Bild.
+                StrokeCanvas(
+                    onSegment: { from, to, pressure in paint(from: from, to: to, pressure: pressure, rect: rect) },
+                    onEnd: { finishPainting() }
+                )
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
             }
             if tool == .bokeh, !showBefore, let rect = imageRect(in: size) {
                 // Die Marke zeigt, wo die Schärfe liegt.
@@ -160,6 +228,15 @@ struct DarkroomScreen: View {
                 iconButton("arrow.uturn.backward", label: "Rückgängig", enabled: position > 0) { travel(-1) }
                 iconButton("arrow.uturn.forward", label: "Wiederholen", enabled: position < history.count - 1) { travel(1) }
                 Spacer()
+                if AppModel.isPad, case .adjustment = tool {
+                    iconButton(
+                        stripsOn ? "rectangle.split.3x1.fill" : "rectangle.split.3x1",
+                        label: "Teststreifen", enabled: true
+                    ) {
+                        app.camera.haptics.detent()
+                        withAnimation(Motion.quick) { stripsOn.toggle() }
+                    }
+                }
                 iconButton("arrow.counterclockwise", label: "Zurück zum Original", enabled: shot.settings != shot.settings.cleared) {
                     change { $0 = $0.cleared }
                     commit("Original")
@@ -199,6 +276,17 @@ struct DarkroomScreen: View {
                         commit("Blende " + ExposureFormat.aperture(stop.value))
                     }
                     .padding(.horizontal, 20)
+                case .light:
+                    // Abwedeln hellt auf, Nachbelichten dunkelt ab; dahinter die Breite des Pinsels.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.m) {
+                            ChipPicker(options: LightMode.all, title: { $0.title }, selection: LightMode(burning: burning)) { mode in
+                                burning = mode.burning
+                            }
+                            ChipPicker(options: Brush.allCases, title: { $0.title }, selection: brush) { brush = $0 }
+                        }
+                        .padding(.horizontal, 20)
+                    }
                 case .filter:
                     ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
                         change { $0.filter = filter }
@@ -270,6 +358,7 @@ struct DarkroomScreen: View {
     private func detail(for shot: ShotRecord) -> String {
         switch tool {
         case .bokeh: "Ins Bild tippen setzt die Schärfe"
+        case .light: "Mit Stift oder Finger ins Bild malen"
         case .filter: shot.settings.filter.title
         case .history: "Stand \(position + 1) von \(history.count)"
         case .recipes: library.recipes.isEmpty ? "Noch kein Rezept" : "\(library.recipes.count) gesichert"
@@ -291,6 +380,8 @@ struct DarkroomScreen: View {
         var list = Adjustment.allCases.filter { $0.appliesToMonochrome || !mono }.map(Tool.adjustment)
         // Schärfentiefe gibt es nur für Aufnahmen mit Tiefenkarte; dann steht sie vorn.
         if shot.hasDepth { list.insert(.bokeh, at: 0) }
+        // Gemaltes Licht gehört zum iPad: Es braucht Fläche und am besten den Stift.
+        if AppModel.isPad { list.append(.light) }
         if mono { list.append(.filter) }
         list.append(.history)
         list.append(.recipes)
@@ -349,6 +440,7 @@ struct DarkroomScreen: View {
         switch entry {
         case .adjustment(let adjustment): adjustment.value(in: shot.settings) != adjustment.neutralValue
         case .bokeh: shot.settings.focusX != nil
+        case .light: shot.settings.light != nil
         case .filter: shot.settings.filter != .neutral
         case .history: position > 0
         case .recipes: false
@@ -490,6 +582,107 @@ struct DarkroomScreen: View {
         position = 0
         if !tools(for: target).contains(tool) { tool = .adjustment(.exposure) }
         session = await app.developer?.makeSession(for: target, maxLongSide: 1600)
+    }
+
+    // MARK: - Gemaltes Licht
+
+    /// Ein Stück eines Strichs. Der Druck des Stifts bestimmt, wie viel Licht ein Tupfer gibt oder nimmt.
+    private func paint(from: CGPoint, to: CGPoint, pressure: Double, rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        var mask = draft ?? shot?.settings.light ?? LightMask()
+        func unit(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: min(max(point.x / rect.width, 0), 1), y: min(max(point.y / rect.height, 0), 1))
+        }
+        mask.stroke(from: unit(from), to: unit(to), radius: brush.rawValue, amount: (burning ? -1 : 1) * 0.05 * pressure)
+        draft = mask
+        // Die Vorschau folgt dem Strich, rechnet aber nicht bei jedem einzelnen Punkt neu.
+        guard Date().timeIntervalSince(lastPaint) > 0.05 else { return }
+        lastPaint = Date()
+        change { $0.light = mask }
+    }
+
+    private func finishPainting() {
+        guard let mask = draft else { return }
+        draft = nil
+        change { $0.light = mask.isNeutral ? nil : mask }
+        commit(burning ? "Nachbelichtet" : "Abgewedelt")
+    }
+
+    // MARK: - Teststreifen
+
+    /// Versatz der fünf Streifen, in Schritten des Reglers.
+    private static let stripOffsets: [Double] = [-2, -1, 0, 1, 2]
+
+    /// Abstand zweier Streifen: eine halbe Blende oder Gradation, sonst ein Zehntel des Regelbereichs.
+    private func stripStep(_ adjustment: Adjustment) -> Double {
+        switch adjustment {
+        case .exposure, .push, .grade: 0.5
+        default: (adjustment.range.upperBound - adjustment.range.lowerBound) / 10
+        }
+    }
+
+    private func stripValue(_ adjustment: Adjustment, index: Int, settings: DevelopmentSettings) -> Double {
+        let value = adjustment.value(in: settings) + Self.stripOffsets[index] * stripStep(adjustment)
+        return min(max(value, adjustment.range.lowerBound), adjustment.range.upperBound)
+    }
+
+    private func renderStrips() async {
+        guard stripsOn, case .adjustment(let adjustment) = tool, let shot, let session, session.shotID == shot.id,
+              let developer = app.developer
+        else {
+            strips = []
+            return
+        }
+        var images: [CGImage] = []
+        for index in Self.stripOffsets.indices {
+            var variant = shot
+            adjustment.set(stripValue(adjustment, index: index, settings: shot.settings), in: &variant.settings)
+            guard let image = await developer.render(session, shot: variant)?.cgImage, !Task.isCancelled else { return }
+            images.append(image)
+        }
+        strips = images
+    }
+
+    /// Das Bild in fünf Streifen wie unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert.
+    private func stripView(_ adjustment: Adjustment, shot: ShotRecord, rect: CGRect) -> some View {
+        let count = Self.stripOffsets.count
+        let width = rect.width / CGFloat(count)
+        return HStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { index in
+                let value = stripValue(adjustment, index: index, settings: shot.settings)
+                Image(decorative: strips[index], scale: 1)
+                    .resizable()
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.width / 2 - width * (CGFloat(index) + 0.5))
+                    .frame(width: width, height: rect.height)
+                    .clipped()
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Color.black).frame(width: index == count - 1 ? 0 : 1.5)
+                    }
+                    .overlay(alignment: .bottom) {
+                        Text(valueText(value, adjustment: adjustment))
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(Self.stripOffsets[index] == 0 ? Palette.amber : Palette.ivory)
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(Palette.carbon.opacity(0.62))
+                            .clipShape(Capsule())
+                            .padding(.bottom, Spacing.xs)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        app.camera.haptics.press()
+                        change { adjustment.set(value, in: &$0) }
+                        commit(adjustment.title + " " + valueText(value, adjustment: adjustment))
+                        withAnimation(Motion.quick) { stripsOn = false }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(adjustment.title) \(valueText(value, adjustment: adjustment))")
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
+        .frame(width: rect.width, height: rect.height)
+        .position(x: rect.midX, y: rect.midY)
     }
 
     private func render() async {

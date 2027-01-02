@@ -49,9 +49,11 @@ struct RootView: View {
                 theme.body
 
                 // Die Kamera bleibt eingehängt, damit der Sucher beim Zurückkehren sofort steht.
-                ViewfinderScreen(bodyKind: Binding(get: { kind }, set: { bodyRaw = $0.rawValue }))
-                    .opacity(app.tab == .camera ? 1 : 0)
-                    .allowsHitTesting(app.tab == .camera)
+                if !AppModel.isPad {
+                    ViewfinderScreen(bodyKind: Binding(get: { kind }, set: { bodyRaw = $0.rawValue }))
+                        .opacity(app.tab == .camera ? 1 : 0)
+                        .allowsHitTesting(app.tab == .camera)
+                }
 
                 Group {
                     switch app.tab {
@@ -113,14 +115,14 @@ struct RootView: View {
             await app.library.load()
             app.offloadOriginals()
             app.tagPending()
-            await app.camera.start()
+            if !AppModel.isPad { await app.camera.start() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 readWindowInsets()
                 if !AppModel.isRunningTests {
-                    Task { await app.camera.start() }
+                    if !AppModel.isPad { Task { await app.camera.start() } }
                     Task {
                         await app.library.refresh()
                         app.offloadOriginals()
@@ -162,7 +164,7 @@ struct MenuBar: View {
         let plate = overImage ? Palette.carbon.opacity(0.62) : theme.fill
         HStack(spacing: 6) {
             HStack(spacing: 2) {
-                ForEach(AppModel.Tab.allCases) { tab in
+                ForEach(app.tabs) { tab in
                     let selected = tab == app.tab
                     Button {
                         withAnimation(Motion.settle) { app.show(tab) }
@@ -222,7 +224,7 @@ struct MenuBar: View {
 
     /// Ein Wisch nach rechts geht zum nächsten Bereich, einer nach links zum vorigen.
     private func step(_ delta: Int) {
-        let tabs = AppModel.Tab.allCases
+        let tabs = app.tabs
         guard let index = tabs.firstIndex(of: app.tab), tabs.indices.contains(index + delta) else { return }
         app.camera.haptics.detent()
         withAnimation(Motion.settle) { app.show(tabs[index + delta]) }

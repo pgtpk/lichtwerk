@@ -21,6 +21,8 @@ struct DevelopmentSettings: Codable, Hashable, Sendable {
     /// Stelle im Bild (0…1), auf der die Schärfe liegt. `nil` heißt Bildmitte. Wirkt nur mit Tiefenkarte.
     var focusX: Double?
     var focusY: Double?
+    /// Gemaltes Licht: abgewedelte und nachbelichtete Stellen. `nil` heißt keine.
+    var light: LightMask?
 
     static let neutral = DevelopmentSettings()
 
