@@ -23,6 +23,8 @@ struct DevelopmentSettings: Codable, Hashable, Sendable {
     var focusY: Double?
     /// Gemaltes Licht: abgewedelte und nachbelichtete Stellen. `nil` heißt keine.
     var light: LightMask?
+    /// Ausschnitt und Drehung. `nil` heißt das ganze Bild.
+    var reframe: Reframe?
 
     static let neutral = DevelopmentSettings()
 

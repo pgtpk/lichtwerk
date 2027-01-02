@@ -254,3 +254,15 @@ fragment float4 f35Light(VertexOut in [[stage_in]], constant float4 &p [[buffer(
     lin *= exp2(m * p.x);
     return float4(pow(clamp(lin, 0.0, 1.0), float3(1.0 / 2.2)), 1.0);
 }
+
+// Ausschnitt und Drehung: bildet die Ausgabe über eine Matrix auf die Quelle ab. Muss mit ReframeUniforms übereinstimmen.
+struct ReframeUniforms {
+    float4 m;
+    float4 t;
+};
+
+fragment float4 f35Reframe(VertexOut in [[stage_in]], constant ReframeUniforms &u [[buffer(0)]],
+                           texture2d<float> src [[texture(0)]], sampler smp [[sampler(0)]]) {
+    float2 p = float2(dot(u.m.xy, in.uv), dot(u.m.zw, in.uv)) + u.t.xy;
+    return float4(src.sample(smp, clamp(p, 0.0, 1.0), level(0.0)).rgb, 1.0);
+}

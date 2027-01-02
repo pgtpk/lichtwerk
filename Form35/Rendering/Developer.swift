@@ -98,6 +98,11 @@ final class Developer: Sendable {
                     }
                 }
             }
+            // Dann der Ausschnitt: Gemaltes Licht bezieht sich auf das Bild, wie es danach steht.
+            if !before, let frame = settings.reframe, !frame.isIdentity {
+                let aspect = Double(session.width) / Double(max(session.height, 1))
+                source = renderer.reframe(source: source, uniforms: ReframeMath.uniforms(frame, aspect: aspect)) ?? source
+            }
             // Danach das gemalte Licht, dann der Film.
             if !before, let mask = settings.light, !mask.isNeutral {
                 source = renderer.light(source: source, mask: mask) ?? source
