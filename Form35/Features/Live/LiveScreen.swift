@@ -31,7 +31,7 @@ struct LiveScreen: View {
     /// Das Wackelbild des letzten gemeinsamen Auslösens, solange die letzte Aufnahme gezeigt wird.
     private var wiggle: [CGImage] { showsLast && monitor.stereo.count > 1 ? monitor.stereo : [] }
 
-    private func release() {
+    private func fire() {
         if releasesAll { monitor.shutterTogether() } else { monitor.shutter() }
     }
 
@@ -98,7 +98,7 @@ struct LiveScreen: View {
         .background {
             // Tastatur: Leertaste löst aus, L zeigt die letzte Aufnahme, G das Raster.
             Group {
-                Button("") { release() }.keyboardShortcut(.space, modifiers: [])
+                Button("") { fire() }.keyboardShortcut(.space, modifiers: [])
                 Button("") { toggleLast() }.keyboardShortcut("l", modifiers: [])
                 Button("") { grid.toggle() }.keyboardShortcut("g", modifiers: [])
             }
@@ -546,7 +546,7 @@ struct LiveScreen: View {
                 .accessibilityAddTraits(together ? .isSelected : [])
                 .transition(.opacity)
             }
-            ShutterButton(series: releasesAll, onDown: {}, onUp: { release() })
+            ShutterButton(series: releasesAll, onDown: {}, onUp: { fire() })
                 .opacity(monitor.isConnected ? 1 : 0.4)
                 .allowsHitTesting(monitor.isConnected)
         }
