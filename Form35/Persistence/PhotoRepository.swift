@@ -25,12 +25,14 @@ struct FileStorage: Sendable {
     var originals: URL { root.appendingPathComponent("Originals", isDirectory: true) }
     var records: URL { root.appendingPathComponent("Records", isDirectory: true) }
     var rolls: URL { root.appendingPathComponent("Rolls", isDirectory: true) }
+    /// Entwickelte Vorschaubilder. In iCloud zeigen sie eine Aufnahme auch dort, wo ihr Original nicht liegt.
+    var previews: URL { root.appendingPathComponent("Previews", isDirectory: true) }
     var recipes: URL { root.appendingPathComponent("recipes.json") }
 
     init(root: URL, isCloud: Bool = false) throws {
         self.root = root
         self.isCloud = isCloud
-        for folder in [originals, records, rolls] {
+        for folder in [originals, records, rolls, previews] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
     }

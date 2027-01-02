@@ -78,6 +78,14 @@ struct ArchiveScreen: View {
         } message: {
             Text(picked.isEmpty ? "Danach wählst Du die Aufnahmen dafür aus." : "Die gewählten Aufnahmen kommen hinein.")
         }
+        .task {
+            // Mit iCloud: Was ein anderes Gerät ergänzt oder ändert, erscheint hier nach kurzer Zeit von selbst.
+            guard app.usesCloud else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                await library.refresh()
+            }
+        }
         .task(id: periodTick) {
             guard periodTick > 0 else { return }
             try? await Task.sleep(for: .seconds(0.9))

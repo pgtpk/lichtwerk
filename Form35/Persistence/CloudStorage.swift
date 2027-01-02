@@ -41,8 +41,11 @@ enum StorageLocator {
 enum CloudFiles {
     /// Ob der Inhalt der Datei auf dem Gerät liegt.
     static func isLocal(_ url: URL) -> Bool {
+        // Eine URL merkt sich, was sie einmal gemeldet hat. Ohne frische Werte bliebe „nicht geladen“ für immer stehen.
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
         let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
-        guard let values = try? url.resourceValues(forKeys: keys), values.isUbiquitousItem == true else {
+        guard let values = try? fresh.resourceValues(forKeys: keys), values.isUbiquitousItem == true else {
             return FileManager.default.fileExists(atPath: url.path)
         }
         return values.ubiquitousItemDownloadingStatus == .current
@@ -60,25 +63,27 @@ enum CloudFiles {
     }
 
     /// Holt eine ausgelagerte Datei zurück und wartet, bis sie da ist. Gibt zurück, ob sie auf dem Gerät liegt.
-    /// Blockiert; nur abseits des Hauptfadens aufrufen.
+    /// Das Warten belegt keinen Faden: Viele Bilder können gleichzeitig warten, ohne die App aufzuhalten.
     @discardableResult
-    static func materialize(_ url: URL, timeout: TimeInterval = 30) -> Bool {
+    static func fetch(_ url: URL, timeout: TimeInterval = 60) async -> Bool {
         if isLocal(url) { return true }
         guard exists(url) else { return false }
         try? FileManager.default.startDownloadingUbiquitousItem(at: url)
         let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        while Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(300))
             if isLocal(url) { return true }
-            Thread.sleep(forTimeInterval: 0.25)
         }
-        return false
+        return isLocal(url)
     }
 
     /// Gibt den Platz einer Datei auf dem Gerät frei, wenn sie vollständig in iCloud liegt.
     @discardableResult
     static func offload(_ url: URL) -> Bool {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
         let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemDownloadingStatusKey]
-        guard let values = try? url.resourceValues(forKeys: keys), values.isUbiquitousItem == true,
+        guard let values = try? fresh.resourceValues(forKeys: keys), values.isUbiquitousItem == true,
               values.ubiquitousItemIsUploaded == true, values.ubiquitousItemDownloadingStatus == .current
         else { return false }
         return (try? FileManager.default.evictUbiquitousItem(at: url)) != nil

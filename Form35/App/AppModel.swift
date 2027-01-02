@@ -48,6 +48,8 @@ final class AppModel {
     private let fileRepository: FilePhotoRepository?
     /// Zeitraum, auf den das Archiv eingegrenzt ist.
     var archivePeriod = ArchivePeriod.all
+    private var publishing = false
+    private var previewAttempted = Set<UUID>()
     private var savingFavorites = false
     private var photosDenied = false
     private var saveAttempted = Set<UUID>()
@@ -73,6 +75,7 @@ final class AppModel {
         let fileRepository = storage.map { FilePhotoRepository(storage: $0) }
         let repository: (any PhotoRepository)? = fileRepository
         usesCloud = storage?.isCloud == true
+        ThumbnailStore.usePreviewFolder(storage?.isCloud == true ? storage?.previews : nil)
         localStorage = located.local
         self.fileRepository = fileRepository
         let renderer = FilmRenderer()
@@ -170,10 +173,28 @@ final class AppModel {
         if moved > 0 { library.notice = "Das Archiv liegt jetzt in iCloud." }
     }
 
-    /// Nimmt ältere Originale vom Gerät, sobald sie vollständig in iCloud liegen. Die jüngsten bleiben.
+    /// Legt für jede Aufnahme, deren Original hier liegt, eine entwickelte Vorschau in iCloud ab.
+    /// Damit steht die Übersicht auf jedem Gerät, auch wo das Original fehlt. Danach wird ausgelagert.
+    func publishPreviews() {
+        guard usesCloud, !publishing, !Self.isRunningTests, let developer else { return }
+        publishing = true
+        Task {
+            for shot in library.shots.reversed() where !previewAttempted.contains(shot.id) {
+                guard !ThumbnailStore.previewExists(shot), isOriginalLocal(shot) else { continue }
+                previewAttempted.insert(shot.id)
+                guard let image = await developer.image(for: shot, maxLongSide: ThumbnailStore.previewSize) else { continue }
+                await Task.detached(priority: .utility) { ThumbnailStore.writePreview(image.cgImage, shot: shot) }.value
+            }
+            publishing = false
+            offloadOriginals()
+        }
+    }
+
+    /// Nimmt ältere Originale vom Gerät, sobald sie vollständig in iCloud liegen. Die jüngsten bleiben,
+    /// und ebenso jede Aufnahme, für die noch keine Vorschau in iCloud liegt.
     func offloadOriginals() {
         guard usesCloud, let fileRepository, UserDefaults.standard.bool(forKey: Pref.cloudOffload) else { return }
-        let candidates = CloudFiles.candidates(library.shots, keep: Pref.cloudKeepLocal)
+        let candidates = CloudFiles.candidates(library.shots, keep: Pref.cloudKeepLocal).filter(ThumbnailStore.previewExists)
         guard !candidates.isEmpty else { return }
         Task.detached(priority: .utility) { _ = await fileRepository.offload(candidates) }
     }

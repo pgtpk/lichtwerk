@@ -113,7 +113,7 @@ struct RootView: View {
             readWindowInsets()
             await app.prepareStorage()
             await app.library.load()
-            app.offloadOriginals()
+            app.publishPreviews()
             app.tagPending()
             if !AppModel.isPad { await app.camera.start() }
         }
@@ -125,7 +125,7 @@ struct RootView: View {
                     if !AppModel.isPad { Task { await app.camera.start() } }
                     Task {
                         await app.library.refresh()
-                        app.offloadOriginals()
+                        app.publishPreviews()
                     }
                 }
             case .background:
