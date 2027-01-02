@@ -80,6 +80,38 @@ final class ViewfinderGeometryTests: XCTestCase {
         XCTAssertEqual(sensor.midX, 0.5, accuracy: 1e-9)
     }
 
+    func testFullBleedPutsTheFrameInsideTheViewport() {
+        // Bildschirm 393 x 852, frei zwischen Leiste (oben 111) und Bedienzone (unten 226).
+        let screen: CGFloat = 393.0 / 852.0
+        let viewport = CGRect(x: 0, y: 111.0 / 852, width: 1, height: 515.0 / 852)
+        for focal in FocalLength.allCases {
+            let g = geometry(CGFloat(focal.rawValue))
+            let layout = g.fullBleed(viewAspect: screen, viewport: viewport)
+            XCTAssertGreaterThanOrEqual(layout.frame.minY, viewport.minY - 1e-9, "Brennweite \(focal.rawValue)")
+            XCTAssertLessThanOrEqual(layout.frame.maxY, viewport.maxY + 1e-9, "Brennweite \(focal.rawValue)")
+            XCTAssertLessThanOrEqual(layout.frame.width, 1 + 1e-9, "Brennweite \(focal.rawValue)")
+            XCTAssertEqual(layout.frame.midX, 0.5, accuracy: 1e-9)
+
+            // Der Rahmen auf dem Bildschirm muss denselben Sensorausschnitt zeigen, der gespeichert wird.
+            let sensorX = layout.visible.minX + layout.frame.minX * layout.visible.width
+            let sensorY = layout.visible.minY + layout.frame.minY * layout.visible.height
+            let sensorW = layout.frame.width * layout.visible.width
+            let sensorH = layout.frame.height * layout.visible.height
+            XCTAssertEqual(sensorX, g.frameInSensor.minX, accuracy: 1e-9)
+            XCTAssertEqual(sensorY, g.frameInSensor.minY, accuracy: 1e-9)
+            XCTAssertEqual(sensorW, g.frameInSensor.width, accuracy: 1e-9)
+            XCTAssertEqual(sensorH, g.frameInSensor.height, accuracy: 1e-9)
+        }
+    }
+
+    func testFullBleedWithWholeViewAsViewportMatchesThePlainLayout() {
+        let g = geometry(50)
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let layout = g.fullBleed(viewAspect: fullscreen, viewport: whole)
+        XCTAssertEqual(layout.frame, g.frameInView(viewAspect: fullscreen))
+        XCTAssertEqual(layout.visible, g.visibleSensorRect(viewAspect: fullscreen))
+    }
+
     func testMegapixels() {
         XCTAssertEqual(geometry(50).megapixels(sensorPixelWidth: 6048, sensorPixelHeight: 8064), 11.7224, accuracy: 1e-3)
     }

@@ -70,6 +70,30 @@ struct ViewfinderGeometry: Equatable, Sendable {
         return CGPoint(x: visible.minX + point.x * visible.width, y: visible.minY + point.y * visible.height)
     }
 
+    /// Sucher über den ganzen Bildschirm, bei dem nur `viewport` frei von Bedienelementen ist.
+    ///
+    /// Der Rahmen wird in den Viewport gelegt; das Bild läuft darüber hinaus unter die Bedienelemente.
+    /// `viewport` ist normiert auf die Ansicht, `viewAspect` das Seitenverhältnis der ganzen Ansicht.
+    /// Ergebnis: sichtbarer Sensorausschnitt der ganzen Ansicht und Lage des Rahmens in der ganzen Ansicht.
+    func fullBleed(viewAspect: CGFloat, viewport: CGRect) -> (visible: CGRect, frame: CGRect) {
+        let aspect = viewAspect * viewport.width / max(viewport.height, 0.0001)
+        let inner = visibleSensorRect(viewAspect: aspect)
+        let innerFrame = frameInView(viewAspect: aspect)
+        let visible = CGRect(
+            x: inner.minX - viewport.minX / viewport.width * inner.width,
+            y: inner.minY - viewport.minY / viewport.height * inner.height,
+            width: inner.width / viewport.width,
+            height: inner.height / viewport.height
+        )
+        let frame = CGRect(
+            x: viewport.minX + innerFrame.minX * viewport.width,
+            y: viewport.minY + innerFrame.minY * viewport.height,
+            width: innerFrame.width * viewport.width,
+            height: innerFrame.height * viewport.height
+        )
+        return (visible, frame)
+    }
+
     /// Auflösung des gespeicherten Ausschnitts in Megapixeln.
     func megapixels(sensorPixelWidth: Int, sensorPixelHeight: Int) -> Double {
         let frame = frameInSensor

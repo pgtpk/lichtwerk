@@ -4,54 +4,236 @@
 
 | | Stand |
 |---|---|
-| Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6 für den iOS-Simulator, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **21 von 21 bestanden** (Geometrie, Formate, Speicherung) |
-| Für das Gerät archiviert und signiert | **nein**, der TestFlight-Workflow ist noch nie gelaufen |
-| App im Simulator gestartet und bedient | **nein** |
-| Auf einem iPhone 16 geprüft | **nein** |
+| Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
+| Unit-Tests | **145 von 145 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
-Geprüft ist damit, dass der Code baut und die Rechnungen stimmen. Ungeprüft ist alles, was man sehen oder anfassen muss: Livebild, Layout, Gesten, Aufnahme.
+Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
 
-## Phase 1: enthalten
+Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Gerät läuft: Frontkamera, gleichzeitige Aufnahme, Dauerlicht, Langzeitbelichtung, Fokus auf einen Punkt, Ortung und Kompass.
 
-| Funktion | Datei | Anmerkung |
+## Bedienung
+
+| Bereich | Was er kann |
+|---|---|
+| **Leiste** | Camera, Darkroom, Archive mit gleitender Markierung; rechts der eingelegte Film als Taste für das Filmmenü. Eigener Grund, liegt über allem |
+| **Camera** | Livebild über den ganzen Bildschirm, Leuchtrahmen in der freien Fläche. Im Rahmen oben Info-Icons, Blickanzeige, Tiefe und Kamerawechsel; unten in einer Reihe Zeit, ISO, Blende, Brennweite, Korrektur und Fokus. Unter dem Rahmen links die Auflösung, rechts das Objektiv. Seitlich wischen im Bild wechselt das Objektiv. Unten: Licht, Farbfilter, Serie, gleichzeitige Aufnahme, Auslöser |
+| **Werte im Rahmen** | Über einen Wert wischen verstellt ihn; dabei erscheint seine Skala als Band, das dem Finger folgt. Fest drücken wechselt zwischen Automatik (rot) und Handeinstellung (orange). Wer einen Wert der Automatik anfasst, übernimmt ihn an der gemessenen Stelle. Zeit und ISO einzeln ergeben Zeit- oder ISO-Vorwahl, beide zusammen manuelle Belichtung. Von Hand beginnt die ISO beim Nennwert des Films. Blende und Brennweite kehren auf festen Druck zum Ausgangswert zurück (Blende des Objektivs, 50 mm) |
+| **Licht** | Tippen schaltet ein und aus, seitlich wischen dimmt in zehn Stufen |
+| **Farbfilter** | Neben dem Licht. Tippen geht zum nächsten, wischen wählt auf der Skala. Nur mit Schwarz-Weiß-Film |
+| **Serie** | Eigene Taste; der Auslöser wird rot. Gehalten nimmt er Bild um Bild auf, einzeln gedrückt eins nach dem anderen. Die App bleibt im Sucher und zählt mit. Ohne Serie öffnet nach jeder Aufnahme das Archiv |
+| Einstellungen | Griff über der Bedienzone oder Wisch nach oben. Dort auch Raster, Peaking und Zebra |
+| **Blickanzeige** | Nur bei der Frontkamera. Ein Auge im Rahmen: blass ohne Gesicht, mit Pfeil nach oben bei abgewandtem Blick, rot gefüllt mit leichtem Tick bei Blick in die Kamera. Gerechnet auf dem Gerät aus Kopfhaltung und Lage der Pupillen (Vision), etwa acht Mal pro Sekunde; kein Bild wird dafür gespeichert. Eine Näherung: Die Schwellen sind nicht am Gerät geeicht, und der kleine Unterschied zwischen Blick auf den Bildschirm und Blick in die Linse ist so kaum zu erkennen |
+| **Filmmenü** | fährt von rechts herein; links bleibt ein Streifen Livebild, in dem der Film sofort wirkt. Je Film Tonwertkeil und Nennwert, oben groß Kurve und Keil des eingelegten Films; Farbfilter bei Schwarz-Weiß |
+| **Darkroom** | Bild groß, darunter ein Wert zur Zeit am Lineal. Gedrückt halten zeigt das Original, seitlich wischen wechselt die Aufnahme, Doppeltipp auf den Wert setzt ihn zurück. **Verlauf**: jeder Stand der Sitzung als Marke auf einer Zeitleiste, Antippen kehrt dorthin zurück. Rückgängig, Wiederholen, Rezepte |
+| **Archive** | öffnet mit der letzten Aufnahme im Vollbild; blättern, zoomen, nach oben wischen für die Aufnahmedaten. Unten: Kamera, Papierkorb, Export, Darkroom, Herz. Löschen fragt nach und entfernt Original und Entwicklung endgültig. Pfeil oben links führt zu den Kacheln (vier je Reihe) |
+
+## Sucher und Info-Icons
+
+| Funktion | Anmerkung |
+|---|---|
+| **Aufgeräumter Sucher** | Standard. Nach 3 Sekunden ohne Berührung treten die Anzeigen im Rahmen, Kamerawechsel, Brennweiten und Licht zurück; Auslöser, Leuchtrahmen und Leiste bleiben. Jede Berührung holt alles zurück. Solange Technik, Einstellungen, Filmmenü oder eine Detailansicht offen sind oder eine Aufnahme läuft, blendet nichts aus |
+| **Info-Icons** | Ort, goldene Stunde, blaue Stunde, Richtung der Sonne. Einzeln schaltbar, ab Werk aus. Antippen öffnet eine kompakte Detailansicht. Wahlweise dauerhaft sichtbar |
+| Sonnenstand | auf dem Gerät gerechnet (Näherung nach NOAA). Goldene Stunde: Sonne zwischen −4° und +6°; blaue Stunde: −6° bis −4° |
+| Richtung der Sonne | Pfeil relativ zur Blickrichtung der Kamera, aus dem Kompass. Ohne Kompass steht die Himmelsrichtung als Text |
+| Ortung | läuft nur, solange ein Icon eingeschaltet und die Kamera zu sehen ist. Der Ortsname wird erst nach etwa 500 m oder zehn Minuten neu ermittelt |
+| **Ortsstempel** | wahlweise beim Export unten links ins Bild, mit oder ohne Koordinaten. Ab Werk aus. Original und Archiv bleiben ohne Stempel; in die EXIF-Daten schreibt die App keinen Ort |
+| Einstellungen | eigenes Blatt, erreichbar über „Einstellungen" im Technik-Panel: Sucher, Info-Icons, Export, Gehäuse |
+
+**Berechtigungen:** `NSLocationWhenInUseUsageDescription` (Standort, nur während der Nutzung). iOS fragt erst, wenn das erste Info-Icon eingeschaltet wird. Eine besondere Capability im Entwickler-Account braucht das nicht.
+
+**Nicht gebaut:** Wetter und Temperatur (WeatherKit) und das Sperrbildschirm-Widget. Beide brauchen Einrichtung im Entwickler-Account und zusätzliche Targets.
+
+## Archiv: Übersicht
+
+| Funktion | Anmerkung |
+|---|---|
+| **Übersicht** | Ersetzt Kachelansicht und Filmstreifen. Ein reines Raster im vollen Format 2:3, nur nach Zeit geordnet, die jüngste Aufnahme oben. Über alles hinweg gliedern Monate, in einem Monat Tage; die Überschrift nennt Zeitraum und Zahl |
+| **Dichte** | Ein, zwei, vier oder sechs Bilder je Reihe. Zwei Finger auseinander zeigt weniger Bilder größer, zusammen mehr kleiner; das Rastersymbol oben schaltet ebenfalls durch. Die Wahl bleibt erhalten |
+| **Zeitfilter** | Links oben steht der Zeitraum. Seitlich darüber wischen geht durch die Monate mit Aufnahmen, eine Skala zeigt dabei die Nachbarn; fest drücken kehrt zu „Alles" zurück. Dieselbe Geste wie bei den Werten im Sucher. Das Blättern im Einzelbild folgt dem Zeitraum |
+| **Favoriten** | tragen unten rechts ein kleines rotes Herz. Jede als Favorit markierte Aufnahme wird entwickelt in die Fotos-App gesichert, einmal je Aufnahme. Bereits vorhandene Favoriten folgen beim Öffnen des Archivs |
+| **Ladezeit** | Entwickelte Miniaturen liegen auf der Platte und stehen beim nächsten Öffnen sofort. Nur beim ersten Mal, und nach jeder Änderung an Entwicklung oder Profilen, rechnet die App neu |
+| Übergang | Die Übersicht bleibt unter dem Einzelbild stehen. Öffnen und Schließen ist ein Überblenden mit leichtem Zoom; zusammenziehen schließt schon während der Geste |
+| **Mehrfachauswahl** | Ein Bild gedrückt halten oder das Häkchen oben antippen. Unten: teilen oder sichern (HEIF, JPEG), Kontaktbogen der Auswahl als JPEG oder PDF, löschen mit Rückfrage |
+
+**Berechtigung:** `NSPhotoLibraryAddUsageDescription` (Fotos, nur hinzufügen). iOS fragt beim ersten Favoriten. Lesen oder löschen kann die App in Fotos nichts: Wer ein Herz wieder entfernt, behält das Bild dort.
+
+## iPad
+
+Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone. Die Aufnahmen kommen über iCloud.
+
+| Funktion | Anmerkung |
+|---|---|
+| **Archiv** | Dieselbe Übersicht mit Zeitfilter, Suche, Alben und Mehrfachauswahl, mit zwei bis acht Bildern je Reihe. Alle Ausrichtungen |
+| **Vergleich** | Zwei bis vier Aufnahmen wählen, dann das Vergleichssymbol: Sie stehen groß nebeneinander. Ein Tipp öffnet eine im Darkroom |
+| **Teststreifen** | Im Darkroom neben „Zurück zum Original". Das Bild steht in fünf Streifen mit gestuftem Wert des gewählten Reglers, wie der Probestreifen unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert |
+| **Licht** | Eigenes Werkzeug: Abwedeln hellt auf, Nachbelichten dunkelt ab, gemalt mit Stift oder Finger. Der Druck des Stifts bestimmt die Stärke; drei Pinselbreiten. Die Maske gehört zur Entwicklung: nichtdestruktiv, im Verlauf rückgängig zu machen, und sie wandert über iCloud mit. Voller Ausschlag sind anderthalb Blenden |
+| Werkbank | schwebt als Platte unter dem Bild |
+
+**Grenzen, bekannt:**
+- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern, also Maske, Lichtdurchgang und Streifenwerte. Layout, Stift und Ausrichtungen sind ungeprüft.
+- Das iPad rechnet seine Miniaturen selbst und lädt dafür beim ersten Öffnen die Originale aus iCloud. Das dauert und braucht Netz.
+- Eine Aufnahme mit gemaltem Licht zeigt es auch auf dem iPhone; malen lässt es sich dort nicht.
+- Nicht gebaut: Leuchttisch mit frei verschiebbaren Bildern und Lupe, Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand, iPad als Sucher.
+
+## iCloud
+
+| Funktion | Anmerkung |
+|---|---|
+| **Ablage** | Ist der Nutzer bei iCloud angemeldet, liegt das Archiv im iCloud-Ordner der App (Container `iCloud.pgtk.lichtwerk`): Originale, Aufnahmedaten, Rollen, Rezepte. Den Abgleich übernimmt iOS. Ohne iCloud liegt alles wie bisher auf dem Gerät |
+| Umzug | Beim ersten Start mit iCloud zieht das bisherige Archiv dorthin um. Vorhandenes wird nie überschrieben |
+| **Speicher sparen** | Ältere Originale werden vom Gerät genommen, sobald sie vollständig in iCloud liegen; die jüngsten 40 bleiben. Abschaltbar in den Einstellungen |
+| Zurückholen | Wird ein ausgelagertes Original gebraucht (Einzelbild, Darkroom, Export), lädt die App es und wartet bis zu 30 Sekunden. Die Übersicht braucht es nicht: Miniaturen liegen auf dem Gerät |
+| Anzeige | Einstellungen nennen, ob iCloud aktiv ist. Die Aufnahmedaten nennen, ob das Original auf dem Gerät oder in iCloud liegt |
+
+**Konfiguration:** Berechtigungen in `ci/Form35.entitlements` (iCloud Documents, ein Container). Im Entwickler-Account ist bei der App-ID die Fähigkeit iCloud mit diesem Container eingeschaltet. Der TestFlight-Workflow trägt die Berechtigungen vor dem Export in das unsignierte Archiv ein.
+
+**Grenzen, bekannt:**
+- **Am Gerät ungeprüft.** Der ganze Weg ist ohne iCloud-Konto gebaut: Signatur mit Berechtigung, Umzug, Auslagern, Zurückholen. Geprüft ist nur, dass ohne iCloud alles beim Alten bleibt.
+- Ohne Netz ist ein ausgelagertes Bild nur als Miniatur da.
+- Meldet sich der Nutzer von iCloud ab, ist das Archiv auf dem Gerät nicht mehr zu sehen, bis er sich wieder anmeldet.
+- Alben ohne Aufnahmen und die Einstellungen gleichen sich nicht ab; Tags an Aufnahmen schon.
+- Änderungen eines zweiten Geräts erscheinen erst, wenn die App wieder in den Vordergrund kommt.
+
+## Alben und Suche
+
+| Funktion | Anmerkung |
+|---|---|
+| **Album** | Ein Album ist ein Tag mit eigenem Namen. Plus in der Übersicht legt eines an; danach wählt man die Aufnahmen und bestätigt mit „Fertig". In der Mehrfachauswahl teilt das Plus unten die gewählten Aufnahmen einem vorhandenen oder neuen Album zu |
+| **Bausteine** | Die Suche setzt Bausteine, die gemeinsam gelten: Tags, Alben und Zeiträume. Sie stehen als orange Kapseln über den Bildern; ein Tipp entfernt einen |
+| **Datum** | Die Suche liest „31.12.2026", „31. Dezember", „Dezember 2026", „12/2026", „2026", „heute", „gestern" und Zeiträume wie „Dezember 2026 bis Januar 2027" |
+| Vorschläge | Ohne Eingabe die Alben; bei einer Eingabe das erkannte Datum und passende Tags |
+
+## Objektive
+
+Sieben Charaktere, jeder mit einem Merkmal, in dem er alle anderen übertrifft (ein Test prüft das). Die Vorbilder sind Bauarten, keine Marken.
+
+| Objektiv | Vorbild | Woran man es erkennt |
 |---|---|---|
-| Xcode-Projekt, Swift 6, iOS 18 | `Form35.xcodeproj` | Ordner werden automatisch synchronisiert |
-| Designsystem | `DesignSystem/` | acht Farben, Black body und Silver body, SF Pro mit Tabellenziffern, Abstandsraster |
-| Kameraberechtigung | `CameraModel.start()` | Ablehnung führt zu einem Hinweis mit Sprung in die Einstellungen |
-| AVFoundation-Session | `CameraSession` | Hauptkamera, Voreinstellung Foto, eigene Queue |
-| Live-Vorschau | `PreviewView` | `AVCaptureVideoPreviewLayer`; die Metal-Vorschau folgt in Phase 2 |
-| Messsucher | `ViewfinderView`, `ViewfinderGeometry` | Rahmen für 28, 35, 50, 75, 90 mm, Kontext außerhalb, Abdunklung, Raster, Messfeld |
-| Vollbildsucher | `ViewfinderScreen` | derselbe Ausschnitt, Livebild über den ganzen Bildschirm |
-| Aufnahme und Speicherung | `CameraSession.capturePhoto()`, `FilePhotoRepository` | HEIF in größter Auflösung des Formats, JPEG als Rückfall, atomar gesichert |
-| Messwerte | `CameraSession.readExposure()` | Zeit, ISO und Messabweichung der Kamera, fünfmal pro Sekunde |
-| Belichtungskorrektur | `TechnicalPanel`, `Dial` | −3 bis +3 in Drittelstufen, auf den Bereich des Geräts begrenzt |
-| Technik-Panel per Wisch | `ViewfinderScreen` | folgt dem Finger, rastet ein |
-| Bildkontrolle | `ReviewView` | zeigt den gespeicherten Ausschnitt, teilt das Original |
-| Startseite | `CoverView` | öffnet nach 2,4 s oder beim Antippen |
-| Haptik | `Haptics` | Core Haptics für Auslöser und Rastung |
-| Tests | `Form35Tests/` | Geometrie, Formate, Speicherung und Wiederherstellung |
+| CLASSIC | Normalobjektiv der Sechziger, symmetrisch gebaut | ausgewogen, sanfter Randabfall |
+| LUMINOUS | Lichtriese für die Nacht | Lichter glühen eng und kräftig, Ränder versinken, Ecken weich |
+| REPORTAGE | modernes Weitwinkel mit asphärischen Flächen | höchster Kontrast und Mikrokontrast, tonnenförmige Verzeichnung, erst die Ecken dunkeln ab |
+| VINTAGE | unvergütetes Dreilinser der Dreißiger | Streulicht hebt die Schatten, warm vergilbt, Farbsäume am Rand |
+| PORTRAIT | Weichzeichner | scharfer Kern, weiter weicher Schein um Lichter, kaum Randabfall |
+| SWIRL | Porträtobjektiv nach der Rechnung von 1840 | scharfe Mitte, der Rand dreht sich um die Bildmitte |
+| NEUTRAL | rechnerisch ideal | nichts |
 
-## Bewusst noch nicht enthalten
+Neu im Shader: Wirbel (Drehung des Rands um die Mitte), Streulicht (Schleier in der mittleren Farbe des Bilds), Weite des Scheins, Form des Randabfalls. Abgeblendet beruhigt sich alles; das Streulicht bleibt zur Hälfte.
 
-- Films, Darkroom, Archive und die Leiste dafür. Sie kommen mit den Phasen 2 bis 4; leere Bereiche gibt es nicht.
-- Filmsimulation, Metal-Rendering, Export des entwickelten Bilds (Phase 2).
-- Manuelle Zeit, ISO und Fokus, Camera Control (Phase 3).
-- Querformat. Die App ist auf Hochformat festgelegt.
-- RAW. Phase 1 speichert HEIF.
-- Export in die Fotomediathek. Die Aufnahmen liegen im Dokumentenordner der App; die Bildkontrolle teilt das Original über das Share Sheet.
-- SwiftData. Phase 1 legt je Aufnahme eine JSON-Datei neben das Original. Das Repository steckt hinter einem Protokoll und wird mit den Filmrollen in Phase 4 ersetzt.
+## Darkroom: Werkbank
+
+Werkzeuge als Kapseln wie in der Leiste, das gewählte rot. Der Wert steht groß in der Mitte und wird orange, sobald er verändert ist; veränderte Werkzeuge tragen einen orangen Punkt. Rückgängig, Wiederholen und Zurück zum Original sind runde Tasten. Beim Wechsel des Werkzeugs blendet der Regler weich über. Die Werkzeuge tragen deutsche Namen.
+
+**Entfallen:** das Technik-Panel mit Einstellrad, der Modus „Classic" (an seine Stelle tritt: ISO von Hand beginnt beim Nennwert des Films), die Brennweitenreihe unten, die Farbfilter im Filmmenü, die Tag-Tasten im Archiv.
+
+## Schärfentiefe (Bokeh)
+
+| Funktion | Anmerkung |
+|---|---|
+| **Tiefenkarte aufnehmen** | Blenden-Symbol oben rechts im Leuchtrahmen. Eingeschaltet nimmt die Kamera mit jedem Foto eine Tiefenkarte auf: hinten aus Haupt- und Ultraweitwinkelkamera, vorn über die TrueDepth-Kamera. Die Karte liegt in der Originaldatei. Ab Werk aus |
+| **Schärfentiefe in der Entwicklung** | Für Aufnahmen mit Tiefenkarte rechnet die Entwicklung je Bildpunkt einen Unschärfekreis aus dem Abstand zur Schärfeebene. ƒ1.4 gibt die stärkste Unschärfe, ƒ16 praktisch keine. Erst das Objektiv, dann der Film |
+| **Darkroom: Bokeh** | Eigenes Werkzeug, nur bei Aufnahmen mit Tiefenkarte. Die Blende steht zur Wahl, ein Tipp ins Bild legt die Schärfeebene fest; eine rote Marke zeigt sie. Nichtdestruktiv wie alle Regler |
+| Objektivcharakter | Kontrastreiche Objektive zeichnen Unschärfescheiben mit hellerem Rand, überstrahlende lassen Lichter im Hintergrund stärker leuchten |
+
+**Grenzen, bekannt:**
+- Im Sucher ist die Schärfentiefe nicht zu sehen. Sie erscheint im Archiv, das nach jeder Aufnahme öffnet.
+- Mit Tiefenkarte arbeitet die Kamera in der Fotogröße, die iOS dafür vorsieht (voraussichtlich 12 MP statt 48 MP). Gleichzeitige Aufnahme mit beiden Kameras und Tiefenkarte schließen sich aus.
+- Die Karte ist viel gröber als das Foto und reicht nur einige Meter weit. An Haaren und feinen Kanten kann die Unschärfe ausfransen.
+- Unscharfes im Vordergrund legt sich nicht über Scharfes dahinter; die Rechnung ist für ein scharfes Motiv vor unscharfem Hintergrund gemacht.
+- Aufnahmen ohne Tiefenkarte, also alle älteren, bekommen keine Schärfentiefe.
+- **Ungeprüft am Gerät:** die ganze Aufnahme der Tiefenkarte, ihre Ausrichtung zum Bild und die Brennweite im Tiefenmodus. Geprüft ist die Rechnung selbst, mit einer künstlichen Tiefenkarte im Simulator.
+
+## Tags
+
+| Funktion | Anmerkung |
+|---|---|
+| **Erkannte Motive** | Die Bilderkennung von iOS (Vision) ordnet jede Aufnahme im Hintergrund bis zu fünf Begriffen zu, nur bei hoher Sicherheit. Alles geschieht auf dem Gerät. Rund 430 häufige Begriffe tragen deutsche Namen; seltene bleiben englisch stehen |
+| **Abgeleitete Tags** | Aus den Daten der Aufnahme, immer richtig: Schwarz-Weiß oder Farbe, Film, Objektiv, Brennweite, Selfie, Langzeit, Tiefe, Ort, goldene oder blaue Stunde |
+| **Eigene Tags** | In den Aufnahmedaten (im Archiv nach oben wischen): Plus fügt hinzu, ein Tipp auf einen erkannten oder eigenen Tag entfernt ihn |
+| **Suche** | Lupe in der Übersicht. Jedes Wort der Eingabe muss in einem Tag der Aufnahme vorkommen; passende Tags des Archivs erscheinen als Vorschlag. Das Blättern in der Einzelansicht folgt der Suche, wie bei den Favoriten |
+
+**Ungeprüft am Gerät:** die Qualität der Erkennung an echten Fotos. Geprüft ist, dass alle übersetzten Begriffe zum Wortschatz der Bilderkennung gehören.
+
+## Kamera
+
+| Funktion | Anmerkung |
+|---|---|
+| Belichtungsmodi Auto, Zeit, Manuell, Classic | Zeitvorwahl kennt iOS nicht; die App führt die ISO der Messung nach |
+| **Manueller Fokus** | Schalter MF im Technik-Panel. Danach stellt ein Tipp in den Sucher auf diesen Punkt scharf und hält die Schärfe; ein Lineal im Sucher verstellt sie von Hand. Die Stellung bleibt auch nach einer Pause der Kamera |
+| **Blende** | ƒ1.4 bis ƒ16 am Einstellrad. Wirkt auf das Objektivprofil: Abgeblendet gehen Vignette, Überstrahlung, Randunschärfe und Farbsäume zurück, der Mikrokontrast steigt. Wird je Aufnahme gespeichert |
+| **Zeiten bis 10 s** | Zeiten länger als 1/15 s wirken erst beim Auslösen; der Sucher läuft bis dahin unverändert. Was länger ist als die längste Einzelbelichtung des Sensors, entsteht aus mehreren Aufnahmen hintereinander, gemittelt in linearem Licht |
+| Peaking, Zebra, Raster | im Technik-Panel |
+| **Dauerlicht** | Tippen schaltet ein und aus, langes Drücken wechselt zwischen 25, 50 und 100 Prozent. Nur an der Rückkamera |
+| **Frontkamera** | Taste rechts neben dem Auslöser. Der Sucher ist gespiegelt, das gespeicherte Bild nicht |
+| **Gleichzeitige Aufnahme** | Beide Kameras lösen zusammen aus; es entstehen zwei Aufnahmen mit aufeinanderfolgenden Nummern. Braucht eine Mehrkamera-Session; kann das Gerät sie nicht tragen, meldet die App das und bleibt bei einer Kamera |
+| Camera Control | Brennweite und Belichtungskorrektur; Druck löst aus |
+
+## Was sich gegenüber der Vorgabe geändert hat
+
+- **Keine Modi Digital, Analog, Purist.** Es gibt eine fortlaufende Zählung; jede Aufnahme ist sofort im Archiv. Unentwickelte Rollen aus früheren Builds werden beim Start sichtbar gemacht.
+- **Leiste.** Der gewählte Bereich steht ausgeschrieben auf Rot, die anderen sind kleine Formen. Tippen oder seitlich über die Leiste wischen wechselt. Der Pfeil für das Filmmenü erscheint nur in der Kamera.
+- **Kein eigener Bereich Films.** Filme liegen im Menü rechts, das ein Pfeil in der Leiste öffnet und derselbe Pfeil wieder schließt. Das Menü hat keinen Titel, keine Abschnittsnamen und keine ISO-Spalte: Der Filmname nennt die Empfindlichkeit, der Tonwertkeil zeigt Schwarz-Weiß oder Farbe. Objektive wechselt der Wisch im Sucher.
+- **Brennweite und Objektiv sind getrennt.** Die Brennweite (28 bis 90) bestimmt den Ausschnitt, das Objektiv nur den Charakter der Abbildung. Objektive tragen deshalb keine Zahl im Namen.
+- **Favoriten im Archiv.** Ist der Favoritenfilter gesetzt, blättert auch die Einzelansicht nur durch Favoriten.
+- **Farbe.** Das Rot des Logos (#C53C3B) ersetzt das frühere Signalrot.
+- **Archiv ohne Textsuche und ohne Rollen-Kontaktbögen.** Es gibt den Favoritenfilter und einen Kontaktbogen über alle gezeigten Aufnahmen (JPEG, PDF).
+- **Keine Übertragung einer Entwicklung auf die ganze Rolle**, weil es keine Rollen mehr gibt. Rezepte übernehmen das Bild für Bild.
+
+Unverändert offen: 8 Bit und sRGB statt 16-Bit-Float und Display P3; kein RAW, kein TIFF; Export höchstens 6000 Pixel an der langen Seite; kein Crop; kein Histogramm; nur Hochformat; keine App Intents, keine LockedCameraCapture-Erweiterung; keine thermische Anpassung.
+
+## Grenzen, die das Gerät setzt
+
+- **Blende.** Die Blende des iPhones ist fest. Die Einstellung ändert, wie das Objektivprofil zeichnet, nicht die Schärfentiefe und nicht die Lichtmenge.
+- **Langzeitbelichtung.** Zwischen den Einzelbildern liegt eine kurze Pause; schnelle Lichtspuren können gestrichelt wirken. Das Ergebnis hat höchstens 4032 Pixel an der langen Seite und ist eine errechnete Datei, kein einzelnes Original der Kamera. Am Tag ist das Bild schnell zu hell, weil die ISO nicht beliebig sinken kann; die App meldet, um wie viel.
+- **Lichtkegel.** Die öffentliche Schnittstelle erlaubt nur die Helligkeit des Lichts, nicht die Breite des Kegels. „Partiell“ heißt hier deshalb: gedimmt.
+- **Weitwinkel füllt den Bildschirm nicht.** Bei 28 und 35 mm ist der Ausschnitt breiter, als der Sensor bei voller Bildschirmhöhe liefern kann. Über und unter dem Bild bleibt es dann schwarz; ab 50 mm reicht das Livebild bis an die Ränder.
+- **Gleichzeitige Aufnahme löst geringer auf.** Im Mehrkamera-Betrieb gibt das Gerät kleinere Fotos frei als mit einer Kamera allein. Wie groß genau, zeigt die Megapixel-Angabe im Sucher.
+- **Frontkamera.** Ihre Auflösung ist niedriger; lange Brennweiten schneiden entsprechend stark zu.
 
 ## Am Gerät zu prüfen
 
-1. Meldet das aktive Format 48 MP als größte Fotoauflösung, und liefert die Aufnahme sie? Die Megapixel-Anzeige im Sucher zeigt den Wert, mit dem gerechnet wird.
-2. Stimmt die aus dem Bildwinkel berechnete Basisbrennweite (erwartet: etwa 26 mm)?
-3. Deckt sich der Leuchtrahmen mit dem Bild in der Bildkontrolle? Am besten mit einem Motiv mit klaren Kanten bei 35 und 90 mm prüfen.
-4. Ist die Vorschau aufrecht, und läuft der Wechsel in das Vollbild ruckfrei?
-5. Greift die Belichtungskorrektur, und springt das Einstellrad sauber in die Rastung?
-6. Bleibt nach erzwungenem Beenden direkt nach dem Auslösen die Aufnahme erhalten?
+1. Füllt die Kamera den Bildschirm, und bleibt die Leiste in jedem Bereich frei und lesbar?
+2. Liegt der Leuchtrahmen frei zwischen Leiste und Bedienzone, und deckt er sich mit dem Bild im Archiv?
+3. Objektivwechsel per Wisch: Kommt er zuverlässig, ohne dass ein Tipp die Anzeigen ausblendet?
+4. Filmmenü: Wirkt der Film sofort im freien Streifen? Lässt es sich nach rechts wegwischen?
+5. Darkroom: Läuft das Lineal flüssig, reagiert das Bild ohne spürbare Verzögerung?
+6. Archiv: Blättern, Zoomen mit zwei Fingern und Doppeltipp, Aufnahmedaten per Wisch nach oben, Herz, Export.
+7. Licht: ein, aus, drei Helligkeiten per langem Druck.
+8. Frontkamera: Bild aufrecht, Sucher gespiegelt, Aufnahme im Archiv richtig herum?
+9. Gleichzeitige Aufnahme: Entstehen zwei Aufnahmen? Welche Megapixel-Zahl zeigt der Sucher?
+10. Löschen im Archiv: Rückfrage, danach die Nachbaraufnahme.
+11. MF: Tipp auf ein nahes Objekt, dann auf den Hintergrund. Bleibt die Schärfe stehen, wenn Du die Kamera schwenkst? Folgt das Lineal?
+12. Modus Zeit, 10 s vom Stativ oder aufgelegt, nachts: Zählt die Anzeige die Einzelbilder, entsteht ein Bild, verwischt Bewegung?
+13. Blende ƒ1.4 gegen ƒ8 mit LUMINOUS: Unterschied an den Bildrändern sichtbar?
+14. Aufgeräumter Sucher: Treten die Nebenanzeigen nach 3 Sekunden zurück und kommen bei Berührung wieder? Bleiben Einstellrad und Fokus-Tipp ungestört?
+15. Info-Icons einschalten: Fragt iOS nach dem Standort? Stimmen Ort und Zeiten der goldenen Stunde?
+16. Richtung der Sonne: Zeigt der Pfeil nach oben, wenn die Kamera auf die Sonne blickt? Hier ist offen, ob der Kompass bei aufrecht gehaltenem iPhone die Blickrichtung der Kamera meldet.
+17. Ortsstempel einschalten, exportieren: Steht der Ort unten links im Bild, und nur dort?
+18. Selbstaufnahme: Wird das Auge rot, wenn Du in die Linse blickst, und zeigt es den Pfeil, wenn Du auf den Bildschirm oder zur Seite schaust?
+19. Blenden-Symbol im Rahmen einschalten: Läuft der Sucher weiter, stimmt der Bildausschnitt mit dem ohne Tiefe überein?
+20. Mit Tiefenkarte ein Motiv in etwa einem Meter Abstand aufnehmen: Ist der Hintergrund im Archiv unscharf, und liegt die Unschärfe an der richtigen Stelle (nicht gedreht oder gespiegelt)?
+21. Darkroom → Bokeh: Ändert die Blende die Unschärfe, und wandert die Schärfe beim Tipp ins Bild?
+22. Archiv: Erscheinen nach kurzer Zeit Tags an neuen und alten Aufnahmen? Passen sie zum Motiv?
+23. Werte im Rahmen: Lässt sich jeder Wert per Wisch verstellen, ohne dass dabei das Objektiv wechselt? Ist die Reihe breit genug zum Treffen?
+24. Fester Druck auf Zeit und ISO: Wechselt die Farbe zwischen Rot und Orange, und hält die Kamera den gesetzten Wert? Regelt bei ISO von Hand die Zeit nach?
+25. Licht: Dimmt der Wisch in zehn spürbaren Stufen?
+26. Serie: Nimmt der gehaltene Auslöser fortlaufend auf, und wie schnell?
+27. Übersicht: Steht sie beim zweiten Öffnen sofort? Wechselt die Dichte per Zwei-Finger-Geste? Ist der Übergang zum Einzelbild jetzt weich?
+27a. Zeitfilter: Lässt sich der Zeitraum durch Wischen über die Überschrift wechseln?
+27b. Favorit setzen: Fragt iOS nach Fotos, und liegt das Bild danach dort?
+27c. Objektive: Sind die sieben im Sucher klar zu unterscheiden? Ist SWIRL zu stark oder zu schwach?
+27d. iCloud: Nennen die Einstellungen „Das Archiv liegt in iCloud"? Erscheinen die bisherigen Aufnahmen nach dem Start wieder? Steht bei älteren Aufnahmen nach einiger Zeit „in iCloud", und öffnen sie sich trotzdem?
+27e. Suche: Findet „Dezember 2026 bis Januar 2027" die richtigen Bilder? Lassen sich zwei Bausteine kombinieren?
+27f. Album anlegen, Bilder wählen, „Fertig": Tragen die Bilder das Album?
+27g. iPad: Erscheinen die Aufnahmen des iPhones? Dreht sich die App mit? Malt der Stift im Werkzeug Licht, und folgt die Stärke dem Druck? Zeigt der Teststreifen fünf verschiedene Streifen?
+27h. Leiste: Wechselt der Wisch zuverlässig, ohne im Sucher das Objektiv zu wechseln?
+28. Mehrfachauswahl: Kommen alle gewählten Bilder im Share Sheet an, lässt sich „Bilder sichern" wählen?
+29. Wird das iPhone nach einigen Minuten im Sucher spürbar warm?
 
 ## Bekannte Risiken
 
-- Das Einstellrad nutzt `scrollPosition(id:)` und `scrollTargetBehavior(.viewAligned)`; das Zusammenspiel mit der Wischgeste des Panels ist nur am Gerät zu beurteilen.
-- Bei 28 mm im Vollbild bleiben oben und unten schwarze Streifen, weil der Sensor dort kein Bild liefert.
+- Frontkamera, Mehrkamera-Session und Langzeitbelichtung sind nie auf einem Gerät gelaufen. Hier ist der erste Fehler am wahrscheinlichsten.
+- Der Tipp in den Sucher hat zwei Bedeutungen: mit MF stellt er scharf, ohne MF blendet er die Anzeigen aus.
+- Wisch im Sucher (Objektiv), Wisch nach oben (Technik) und Tipp (Anzeigen ausblenden) teilen sich dieselbe Fläche.
+- Das Archiv lädt je Seite ein Bild mit 2400 Pixeln; bei vielen Aufnahmen ist der Speicherbedarf zu beobachten.
+- Die Farbabstimmung der Filme stammt aus dem Browser-Entwurf und braucht Nacharbeit an echten Motiven.

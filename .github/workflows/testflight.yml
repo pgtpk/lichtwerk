@@ -63,6 +63,20 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      # Das unsignierte Archiv trägt keine Berechtigungen. Für iCloud bekommt die App sie hier mit einer
+      # vorläufigen Signatur; der Export ersetzt die Signatur und behält die Berechtigungen.
+      - name: Berechtigungen für iCloud eintragen
+        run: |
+          APP="$RUNNER_TEMP/Form35.xcarchive/Products/Applications/Form35.app"
+          ENTITLEMENTS="$RUNNER_TEMP/Form35.entitlements"
+          cp ci/Form35.entitlements "$ENTITLEMENTS"
+          /usr/libexec/PlistBuddy -c "Add :application-identifier string $APPLE_TEAM_ID.$BUNDLE_ID" "$ENTITLEMENTS"
+          /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $APPLE_TEAM_ID" "$ENTITLEMENTS"
+          /usr/libexec/PlistBuddy -c "Add :get-task-allow bool false" "$ENTITLEMENTS"
+          codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
+          echo "Berechtigungen im Archiv:"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -E "icloud|ubiquity|CloudDocuments|iCloud\." | sed 's/^ *//' || true
+
       - name: Signieren und zu TestFlight hochladen
         run: |
           xcodebuild -exportArchive \

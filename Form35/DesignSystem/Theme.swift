@@ -7,8 +7,10 @@ enum Palette {
     static let gunmetal = Color(hex: 0x383A38)
     static let ivory = Color(hex: 0xEFECE3)
     static let silver = Color(hex: 0xA6A7A2)
-    /// Nur für Warnungen und Markierungen.
-    static let signalRed = Color(hex: 0xC52B23)
+    /// Das Rot des Logos: Anzeigen im Leuchtrahmen, Markierung in der Leiste, Warnungen.
+    static let signalRed = Color(hex: 0xC53C3B)
+    /// Von Hand gesetzte Werte im Leuchtrahmen. Rot heißt Automatik, Orange heißt gesetzt.
+    static let amber = Color(hex: 0xE8912D)
     static let paper = Color(hex: 0xE9E4D8)
     static let brass = Color(hex: 0xAE9464)
 }
@@ -82,7 +84,7 @@ enum Spacing {
 
 /// SF Pro mit tabellarischen Ziffern für alle technischen Anzeigen.
 enum Typography {
-    static let readout = Font.system(size: 24, weight: .medium).monospacedDigit()
+    static let readout = Font.system(size: 20, weight: .medium).monospacedDigit()
     static let value = Font.system(size: 15, weight: .medium).monospacedDigit()
     static let control = Font.system(size: 14, weight: .medium).monospacedDigit()
     static let label = Font.system(size: 12, weight: .medium)

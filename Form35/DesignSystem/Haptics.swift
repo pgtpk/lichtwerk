@@ -15,6 +15,9 @@ final class Haptics {
     /// Auslöser: kurz und hart.
     func shutter() { play(intensity: 1, sharpness: 0.9) }
 
+    /// Fester Druck: Ein Wert wechselt zwischen Automatik und Hand.
+    func press() { play(intensity: 0.8, sharpness: 0.35) }
+
     /// Rastung eines Einstellrads.
     func detent() { play(intensity: 0.45, sharpness: 0.6) }
 
