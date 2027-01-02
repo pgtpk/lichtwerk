@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **172 von 172 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **194 von 194 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -68,12 +68,14 @@ Dieselbe App, dieselbe Bundle-ID. Das iPhone ist die Kamera, das iPad das Studio
 | **Vergleich** | Zwei bis vier Aufnahmen wählen, dann das Vergleichssymbol: Sie stehen groß nebeneinander. Ein Tipp öffnet eine im Darkroom |
 | **Teststreifen** | Im Darkroom neben „Zurück zum Original". Das Bild steht in fünf Streifen mit gestuftem Wert des gewählten Reglers, wie der Probestreifen unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert |
 | **Licht** | Eigenes Werkzeug: Abwedeln hellt auf, Nachbelichten dunkelt ab, gemalt mit Stift oder Finger. Der Druck des Stifts bestimmt die Stärke; drei Pinselbreiten. Die Maske gehört zur Entwicklung: nichtdestruktiv, im Verlauf rückgängig zu machen, und sie wandert über iCloud mit. Voller Ausschlag sind anderthalb Blenden |
-| **Ausschnitt** | Werkzeug auf beiden Geräten: Bild verschieben, mit zwei Fingern vergrößern, am Lineal bis ±15° drehen. Nichtdestruktiv, das Seitenverhältnis 2:3 bleibt |
+| **Ausschnitt** | Werkzeug auf beiden Geräten: Bild verschieben, mit zwei Fingern vergrößern, am Lineal bis ±15° drehen, per Taste in Vierteldrehungen (das Bild steht dann quer). **Ausrichten** liest die Schieflage an Horizont und Kanten und dreht gerade; **Zuschneiden** sucht das Motiv (Vision) und legt den Ausschnitt mit Luft darum. Beides im Verlauf rückgängig zu machen, nichtdestruktiv |
+| **Rezepte auf viele** | Im Archiv wählen (einzeln oder „Alle" für das geöffnete Album, den Zeitraum, die Suche), dann das Reglersymbol: Das Rezept kommt nach Rückfrage auf alle gewählten Aufnahmen. Es bringt den Look; Ausschnitt, gemaltes Licht, Blende und Schärfeebene jeder Aufnahme bleiben |
+| **Original beim Export** | Schalter „Original beilegen" im Exportmenü, einzeln wie in der Auswahl: Neben der entwickelten Datei geht das unveränderte Original mit, benannt wie sie mit dem Zusatz „original". Liegt es nur in iCloud, wird es geholt |
 | **Inspektor** | iPad im Querformat: Das Bild steht groß, rechts eine Spalte mit Histogramm, allen Reglern, Filter, Verlauf und Rezepten; sie lässt sich einklappen (⌘I). ⌘Z und ⇧⌘Z nehmen zurück und stellen wieder her, die Pfeiltasten blättern. Im Hochformat bleibt die Werkbank unter dem Bild |
 | **Canvas** | Freie Arbeitsfläche mit mehreren Boards. Aufnahmen aus der Ablage antippen oder hineinziehen, frei legen, an der Ecke vergrößern und drehen, Hilfslinien rasten an Kanten und Mitten anderer Bilder, Raster zuschaltbar. Notizen, Striche mit Stift oder Finger, Reihenfolge, Verlauf mit Rückgängig, Export des Boards als Bild. Die Aufnahmen selbst bleiben unberührt; das Board merkt sich nur ihre Lage und wandert über iCloud mit |
 | **Live** | Das iPad als Monitor der iPhone-Kamera, siehe unten |
 
-## Live: iPad als Monitor
+## Live: iPad als Studio für bis zu vier iPhones
 
 Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iPad den Bereich Live öffnen und die Kamera wählen. Das iPhone fragt vor jeder Verbindung.
 
@@ -84,15 +86,21 @@ Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iP
 | Werte | Belichtungszeit, ISO, Blende, Brennweite, Korrektur und Fokus mit derselben Geste wie im Sucher: wischen verstellt, fest drücken wechselt Automatik (rot) und Hand (orange) |
 | Lupe | Bild gedrückt halten: Die Kamera schickt die Stelle vierfach vergrößert in voller Schärfe |
 | Hilfen | Histogramm und Anteil ausgefressener Lichter aus dem Bild der Kamera, Warnmaske, Drittelraster (G), Horizont aus dem Lagesensor des iPhones, Wechsel der Kamera |
-| Verbindung | Lokal zwischen den beiden Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; dasselbe iPad darf zwei Minuten lang ohne neue Frage zurück |
+| **Mehrere Kameras** | Über das Plus kommen weitere iPhones dazu, bis zu vier. Sie heißen A bis D und zeigen sich als kleine Livebilder; ein Tipp holt eine nach vorn. Werte, Lupe und Hilfen gelten der gewählten Kamera |
+| **Gemeinsames Auslösen** | Mit „Alle" löst der Auslöser sämtliche Kameras zum selben Zeitpunkt aus. Das iPad gleicht dafür die Uhren ab (mehrere Messungen, die mit dem kürzesten Weg gilt) und nennt jeder Kamera den Zeitpunkt auf ihrer eigenen Uhr, 0,45 s im Voraus |
+| **3D** | Nach gemeinsamem Auslösen legt das iPad die Vorschauen aufeinander und zeigt sie als Wackelbild. Im Archiv: zwei bis vier Aufnahmen wählen, Teilen, „3D-Wackelbild (GIF)" oder „3D für Rot-Cyan-Brille". Geht auch mit einem einzelnen iPhone und einem Schritt zur Seite zwischen zwei Aufnahmen |
+| **Ins Archiv des Studios** | Jede Aufnahme einer verbundenen Kamera kommt mit Original und Daten über die Verbindung auf das iPad, ins Album „Session" mit Datum und mit dem Tag „Kamera A" bis „D". Ein gemeinsames iCloud-Konto ist nicht nötig; gibt es eines, kommt die Aufnahme nicht doppelt |
+| Verbindung | Lokal zwischen den Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; dasselbe iPad darf zwei Minuten lang ohne neue Frage zurück |
 | Protokoll | Versioniert (`LiveProtocol.version`); Geräte mit anderer Version werden nicht angeboten. Livebilder gehen ohne Wiederholung, Befehle und Zustand zuverlässig. Jeder Befehl trägt eine Kennung, wird bestätigt und höchstens einmal ausgeführt; bleibt die Bestätigung drei Sekunden aus, meldet es das iPad |
 
 **Konfiguration:** `ci/Info.plist` ergänzt die erzeugte Info.plist um `NSLocalNetworkUsageDescription` und `NSBonjourServices` (`_form35-live._tcp`, `_form35-live._udp`). iOS fragt beim ersten Einschalten auf beiden Geräten nach dem Zugriff auf das lokale Netz.
 
 **Grenzen, bekannt:**
-- **Nie zwischen zwei Geräten gelaufen.** Im Simulator getestet sind Protokoll, Einmal-Ausführung, Lupenausschnitt, Neigung, Lichterwarnung und das Zuschneiden der Livebilder. Finden, Bestätigen, Bildrate, Verzögerung und Wiederaufbau sind ungeprüft.
+- **Nie zwischen zwei Geräten gelaufen.** Im Simulator getestet sind Protokoll, Einmal-Ausführung, Uhrenabgleich, Lupenausschnitt, Neigung, Lichterwarnung, das Zuschneiden der Livebilder, das Aufeinanderlegen verschobener Bilder, Anaglyphe und GIF. Finden, Bestätigen, Bildrate, Verzögerung, Wiederaufbau, Dateiübertragung und mehrere Kameras zugleich sind ungeprüft.
+- **Gleichzeitigkeit:** Der Abgleich der Uhren ist auf wenige Millisekunden angelegt, die Kamera selbst reagiert aber unterschiedlich schnell. Zu erwarten sind einige Hundertstelsekunden Abstand: genug für ruhige Motive, nicht für schnelle Bewegung. Gemessen ist das nicht.
+- **3D:** Die Bilder werden nur verschoben, nicht gedreht oder in der Größe angeglichen. Die Kameras sollten gleiche Brennweite haben, auf gleicher Höhe stehen und A bis D von links nach rechts. Ein räumliches Foto für Vision Pro und ein 3D-Modell entstehen nicht.
+- Teilen sich Studio und Kamera doch ein iCloud-Konto und kommt die Aufnahme erst über die Verbindung, kann iCloud ihre Daten später als Konflikt melden.
 - Das Livebild läuft nur, solange form35 auf dem iPhone im Vordergrund ist.
-- Das Original kommt nicht über diese Verbindung, sondern wie jede Aufnahme über iCloud ins Archiv des iPads; sofort zu sehen ist die entwickelte Vorschau.
 - Film, Objektiv, Filter und Dauerlicht werden am iPhone gewählt; das iPad zeigt sie an.
 - Der Horizont gilt für das hochkant gehaltene iPhone.
 
@@ -100,7 +108,8 @@ Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iP
 - **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern: Maske, Lichtdurchgang, Streifenwerte, Ausschnitt, Histogramm, Boards mit Einrasten, Verlauf und Speichern. Layout, Stift, Ziehen und Ausrichtungen sind ungeprüft.
 - Das iPad rechnet seine Miniaturen selbst und lädt dafür beim ersten Öffnen die Originale aus iCloud. Das dauert und braucht Netz.
 - Eine Aufnahme mit gemaltem Licht zeigt es auch auf dem iPhone; malen lässt es sich dort nicht.
-- Canvas: Gruppen und der Export nur eines gewählten Bereichs fehlen; exportiert wird das ganze Board.
+- Canvas: Gruppen und der Export nur eines gewählten Bereichs fehlen; exportiert wird das ganze Board. Quer gedrehte Aufnahmen stehen dort im Hochformat-Rahmen.
+- Gemaltes Licht bezieht sich auf das Bild, wie es steht: Wer nach dem Malen um 90° dreht, verschiebt es. Die Kacheln der Übersicht bleiben hochkant und beschneiden quer gedrehte Bilder.
 - Nicht gebaut: Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand.
 
 ## iCloud
