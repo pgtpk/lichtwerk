@@ -236,7 +236,7 @@ final class LiveMonitor {
             receive(message, from: peer.id)
         case .file(let peer, let name, let url):
             receive(file: url, named: name, from: peer.id)
-        case .invitation(_, let respond):
+        case .invitation(_, _, let respond):
             respond(false)
         }
     }
