@@ -25,12 +25,16 @@ struct FileStorage: Sendable {
     var originals: URL { root.appendingPathComponent("Originals", isDirectory: true) }
     var records: URL { root.appendingPathComponent("Records", isDirectory: true) }
     var rolls: URL { root.appendingPathComponent("Rolls", isDirectory: true) }
+    /// Entwickelte Vorschaubilder. In iCloud zeigen sie eine Aufnahme auch dort, wo ihr Original nicht liegt.
+    var previews: URL { root.appendingPathComponent("Previews", isDirectory: true) }
+    /// Boards der Arbeitsfläche.
+    var boards: URL { root.appendingPathComponent("Boards", isDirectory: true) }
     var recipes: URL { root.appendingPathComponent("recipes.json") }
 
     init(root: URL, isCloud: Bool = false) throws {
         self.root = root
         self.isCloud = isCloud
-        for folder in [originals, records, rolls] {
+        for folder in [originals, records, rolls, previews, boards] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
     }
@@ -111,6 +115,21 @@ actor FilePhotoRepository: PhotoRepository {
                 throw StorageError.deleteFailed
             }
         }
+    }
+
+    // MARK: Boards
+
+    func saveBoard(_ board: Board) async throws {
+        try write(board, to: storage.boards.appendingPathComponent(board.id.uuidString + ".json"))
+    }
+
+    func loadBoards() async -> [Board] {
+        let boards: [Board] = readAll(in: storage.boards)
+        return boards.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    func deleteBoard(_ id: UUID) async {
+        try? FileManager.default.removeItem(at: storage.boards.appendingPathComponent(id.uuidString + ".json"))
     }
 
     /// Zieht Dateien einer lokalen Ablage in diese um. Vorhandenes wird nie überschrieben.

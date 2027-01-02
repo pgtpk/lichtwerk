@@ -25,6 +25,7 @@ struct ViewfinderScreen: View {
     @State private var seriesCount = 0
     @State private var showSettings = false
     @State private var infoDetail: InfoItem?
+    @State private var liveDialog = false
     /// Aufgeräumter Sucher: Nach einer Weile ohne Berührung treten die Nebenanzeigen zurück.
     @State private var idle = false
     @State private var activity = 0
@@ -254,6 +255,27 @@ struct ViewfinderScreen: View {
                     GazeMark(state: model.gaze)
                         .padding(.trailing, 6)
                         .transition(.opacity)
+                }
+                if case .connected(let name) = app.liveHost?.state {
+                    // Ein iPad schaut mit. Antippen bietet das Trennen an.
+                    Button {
+                        touched()
+                        liveDialog = true
+                    } label: {
+                        Image(systemName: "ipad.landscape")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Palette.ivory)
+                            .frame(width: 36, height: 30)
+                            .background(Palette.signalRed)
+                            .clipShape(Capsule())
+                            .frame(width: 42, height: 36, alignment: .topTrailing)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Verbunden mit \(name)")
+                    .transition(.opacity)
+                    .confirmationDialog("Verbunden mit „\(name)“", isPresented: $liveDialog, titleVisibility: .visible) {
+                        Button("Trennen", role: .destructive) { app.liveHost?.disconnect() }
+                    }
                 }
                 if model.capabilities?.supportsDepth == true {
                     // Tiefenkarte mit aufnehmen: Daraus rechnet die Entwicklung die Schärfentiefe.

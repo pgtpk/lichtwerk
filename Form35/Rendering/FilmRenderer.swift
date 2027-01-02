@@ -17,6 +17,7 @@ final class FilmRenderer: @unchecked Sendable {
     private let stillPipeline: MTLRenderPipelineState
     private let bokehPipeline: MTLRenderPipelineState
     private let lightPipeline: MTLRenderPipelineState
+    private let reframePipeline: MTLRenderPipelineState
     private let sampler: MTLSamplerState
     private var textureCache: CVMetalTextureCache?
 
@@ -42,7 +43,8 @@ final class FilmRenderer: @unchecked Sendable {
               let highlights = library.makeFunction(name: "f35Highlights"),
               let film = library.makeFunction(name: "f35Film"),
               let bokeh = library.makeFunction(name: "f35Bokeh"),
-              let light = library.makeFunction(name: "f35Light")
+              let light = library.makeFunction(name: "f35Light"),
+              let reframe = library.makeFunction(name: "f35Reframe")
         else { return nil }
 
         func pipeline(_ fragment: MTLFunction, _ format: MTLPixelFormat) -> MTLRenderPipelineState? {
@@ -64,6 +66,7 @@ final class FilmRenderer: @unchecked Sendable {
               let stillPipeline = pipeline(film, .rgba8Unorm),
               let bokehPipeline = pipeline(bokeh, .rgba8Unorm),
               let lightPipeline = pipeline(light, .rgba8Unorm),
+              let reframePipeline = pipeline(reframe, .rgba8Unorm),
               let sampler = device.makeSamplerState(descriptor: samplerDescriptor)
         else { return nil }
 
@@ -74,6 +77,7 @@ final class FilmRenderer: @unchecked Sendable {
         self.stillPipeline = stillPipeline
         self.bokehPipeline = bokehPipeline
         self.lightPipeline = lightPipeline
+        self.reframePipeline = reframePipeline
         self.sampler = sampler
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
     }
@@ -240,6 +244,38 @@ final class FilmRenderer: @unchecked Sendable {
         encoder.setFragmentBytes(&parameters, length: MemoryLayout<BokehUniforms>.stride, index: 0)
         encoder.setFragmentTexture(source, index: 0)
         encoder.setFragmentTexture(depth, index: 1)
+        encoder.setFragmentSamplerState(sampler, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        if let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: target)
+            blit.endEncoding()
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        return commandBuffer.status == .completed ? target : nil
+    }
+
+    // MARK: - Ausschnitt
+
+    /// Schneidet und dreht die Quelle und gibt eine neue Quelle gleicher Größe zurück.
+    /// `swapsSides`: Nach einer Vierteldrehung tauschen Breite und Höhe.
+    func reframe(source: MTLTexture, uniforms: ReframeUniforms, swapsSides: Bool = false) -> MTLTexture? {
+        guard let target = makeTexture(
+            width: swapsSides ? source.height : source.width, height: swapsSides ? source.width : source.height,
+            format: .rgba8Unorm, mipmapped: true
+        ),
+              let commandBuffer = commandQueue.makeCommandBuffer()
+        else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        var parameters = uniforms
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setRenderPipelineState(reframePipeline)
+        encoder.setFragmentBytes(&parameters, length: MemoryLayout<ReframeUniforms>.stride, index: 0)
+        encoder.setFragmentTexture(source, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()

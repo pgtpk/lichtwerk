@@ -152,6 +152,10 @@ enum Pref {
     static let cloudOffload = "form35.cloud.offload"
     /// So viele der jüngsten Originale bleiben immer auf dem Gerät.
     static let cloudKeepLocal = 40
+    /// Das iPhone lässt sich von einem iPad im selben Netz als Kamera finden.
+    static let liveAllowed = "form35.live.allowed"
+    /// Horizontlinie im Livebild auf dem iPad.
+    static let liveLevel = "form35.live.level"
     static let grid = "form35.finder.grid"
     static let peaking = "form35.finder.peaking"
     static let zebra = "form35.finder.zebra"
@@ -160,7 +164,7 @@ enum Pref {
 
     /// Der aufgeräumte Sucher ist Standard; die Info-Icons sind aus, bis sie jemand einschaltet.
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
-        defaults.register(defaults: [cleanViewfinder: true, idleDelay: 3.0, dim: 0.45, cloudOffload: true])
+        defaults.register(defaults: [cleanViewfinder: true, idleDelay: 3.0, dim: 0.45, cloudOffload: true, liveLevel: true])
     }
 
     static func anyInfoEnabled(_ defaults: UserDefaults = .standard) -> Bool {

@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **145 von 145 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **198 von 198 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -60,7 +60,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 
 ## iPad
 
-Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone. Die Aufnahmen kommen über iCloud.
+Dieselbe App, dieselbe Bundle-ID. Das iPhone ist die Kamera, das iPad das Studio: Archiv, Darkroom, Canvas und Live. Die Aufnahmen kommen über iCloud.
 
 | Funktion | Anmerkung |
 |---|---|
@@ -68,13 +68,55 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 | **Vergleich** | Zwei bis vier Aufnahmen wählen, dann das Vergleichssymbol: Sie stehen groß nebeneinander. Ein Tipp öffnet eine im Darkroom |
 | **Teststreifen** | Im Darkroom neben „Zurück zum Original". Das Bild steht in fünf Streifen mit gestuftem Wert des gewählten Reglers, wie der Probestreifen unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert |
 | **Licht** | Eigenes Werkzeug: Abwedeln hellt auf, Nachbelichten dunkelt ab, gemalt mit Stift oder Finger. Der Druck des Stifts bestimmt die Stärke; drei Pinselbreiten. Die Maske gehört zur Entwicklung: nichtdestruktiv, im Verlauf rückgängig zu machen, und sie wandert über iCloud mit. Voller Ausschlag sind anderthalb Blenden |
-| Werkbank | schwebt als Platte unter dem Bild |
+| **Ausschnitt** | Werkzeug auf beiden Geräten: Bild verschieben, mit zwei Fingern vergrößern, am Lineal bis ±15° drehen, per Taste in Vierteldrehungen (das Bild steht dann quer). **Ausrichten** liest die Schieflage an Horizont und Kanten und dreht gerade; **Zuschneiden** sucht das Motiv (Vision) und legt den Ausschnitt mit Luft darum. Beides im Verlauf rückgängig zu machen, nichtdestruktiv |
+| **Rezepte auf viele** | Im Archiv wählen (einzeln oder „Alle" für das geöffnete Album, den Zeitraum, die Suche), dann das Reglersymbol: Das Rezept kommt nach Rückfrage auf alle gewählten Aufnahmen. Es bringt den Look; Ausschnitt, gemaltes Licht, Blende und Schärfeebene jeder Aufnahme bleiben |
+| **Original beim Export** | Schalter „Original beilegen" im Exportmenü, einzeln wie in der Auswahl: Neben der entwickelten Datei geht das unveränderte Original mit, benannt wie sie mit dem Zusatz „original". Liegt es nur in iCloud, wird es geholt |
+| **Inspektor** | iPad im Querformat: Das Bild steht groß, rechts eine Spalte mit Histogramm, allen Reglern, Filter, Verlauf und Rezepten; sie lässt sich einklappen (⌘I). ⌘Z und ⇧⌘Z nehmen zurück und stellen wieder her, die Pfeiltasten blättern. Im Hochformat bleibt die Werkbank unter dem Bild |
+| **Canvas** | Freie Arbeitsfläche mit mehreren Boards. Aufnahmen aus der Ablage antippen oder hineinziehen, frei legen, an der Ecke vergrößern und drehen, Hilfslinien rasten an Kanten und Mitten anderer Bilder, Raster zuschaltbar. Notizen, Striche mit Stift oder Finger, Reihenfolge, Verlauf mit Rückgängig, Export des Boards als Bild. Die Aufnahmen selbst bleiben unberührt; das Board merkt sich nur ihre Lage und wandert über iCloud mit |
+| **Live** | Das iPad als Monitor der iPhone-Kamera, siehe unten |
+
+## Live: iPad als Studio für bis zu vier iPhones
+
+Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iPad den Bereich Live öffnen und die Kamera wählen. Das iPhone fragt beim ersten Mal; danach ist das iPad gekoppelt und verbindet sich von selbst. Die Liste der gekoppelten iPads steht in den Einstellungen des iPhones und lässt sich dort zurücknehmen.
+
+| Funktion | Anmerkung |
+|---|---|
+| Livebild | Der Leuchtrahmen der Kamera, etwa neun Bilder je Sekunde bei 720 Punkten, auf dem iPad durch den gewählten Film und das Objektiv gerechnet |
+| Auslöser | Großer Auslöser oder Leertaste. Die neue Aufnahme erscheint entwickelt für zweieinhalb Sekunden, dann kehrt das Livebild zurück. Die Miniatur daneben (oder L) wechselt zwischen Livebild und letzter Aufnahme |
+| Werte | Belichtungszeit, ISO, Blende, Brennweite, Korrektur und Fokus mit derselben Geste wie im Sucher: wischen verstellt, fest drücken wechselt Automatik (rot) und Hand (orange) |
+| Lupe | Bild gedrückt halten: Die Kamera schickt die Stelle vierfach vergrößert in voller Schärfe |
+| Hilfen | Histogramm und Anteil ausgefressener Lichter aus dem Bild der Kamera, Warnmaske, Drittelraster (G), Horizont aus dem Lagesensor des iPhones, Wechsel der Kamera |
+| **Mehrere Kameras** | Über das Plus kommen weitere iPhones dazu, bis zu vier. Sie heißen A bis D und zeigen sich als kleine Livebilder; ein Tipp holt eine nach vorn. Werte, Lupe und Hilfen gelten der gewählten Kamera |
+| **Gemeinsames Auslösen** | Mit „Alle" löst der Auslöser sämtliche Kameras zum selben Zeitpunkt aus. Das iPad gleicht dafür die Uhren ab (mehrere Messungen, die mit dem kürzesten Weg gilt) und nennt jeder Kamera den Zeitpunkt auf ihrer eigenen Uhr, 0,45 s im Voraus |
+| **Sitzung** | Die Kameras bleiben verbunden, solange form35 auf dem iPad offen ist; in Archiv, Darkroom und Canvas ruht nur das Livebild. Bekannte Kameras verbindet das iPad von selbst, auch nachdem das iPhone im Hintergrund war. Bei einem Abriss bleibt das letzte Bild gedämpft stehen. Das iPhone bleibt wach, solange ein Studio verbunden ist |
+| **3D aus mehreren Kameras** | Nach gemeinsamem Auslösen legt das iPad die Vorschauen am Motiv aufeinander (Verschiebung, Drehung, Maßstab, Kippung; es nimmt die Variante, die am besten deckt) und zeigt das Wackelbild, bis es weggetippt wird. Im Archiv: zwei bis vier Aufnahmen wählen, Teilen, „3D-Wackelbild". Die Ansicht sichert als GIF oder für die Rot-Cyan-Brille |
+| **Einrichthilfe** | Mit mehreren Kameras legt eine Taste das Livebild der Nachbarkamera halb durchsichtig über das gewählte: Ausschnitt, Höhe und Abstand lassen sich vor der Aufnahme angleichen |
+| **3D aus einer Aufnahme** | Hat eine Aufnahme eine Tiefenkarte (Blendensymbol im Sucher), bietet ihr Exportmenü „3D-Wackelbild": fünf Ansichten, die Schärfeebene bleibt stehen, Nahes und Fernes wandern gegeneinander |
+| **Ins Archiv des Studios** | Jede Aufnahme einer verbundenen Kamera kommt mit Original und Daten über die Verbindung auf das iPad, ins Album „Session" mit Datum und mit dem Tag „Kamera A" bis „D". Ein gemeinsames iCloud-Konto ist nicht nötig; gibt es eines, kommt die Aufnahme nicht doppelt |
+| Verbindung | Lokal zwischen den Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; ein gekoppeltes iPad kommt ohne neue Frage zurück |
+| Protokoll | Versioniert (`LiveProtocol.version`); Geräte mit anderer Version werden nicht angeboten. Livebilder gehen ohne Wiederholung, Befehle und Zustand zuverlässig. Jeder Befehl trägt eine Kennung, wird bestätigt und höchstens einmal ausgeführt; bleibt die Bestätigung drei Sekunden aus, meldet es das iPad |
+
+**Konfiguration:** `ci/Info.plist` ergänzt die erzeugte Info.plist um `NSLocalNetworkUsageDescription` und `NSBonjourServices` (`_form35-live._tcp`, `_form35-live._udp`). iOS fragt beim ersten Einschalten auf beiden Geräten nach dem Zugriff auf das lokale Netz.
 
 **Grenzen, bekannt:**
-- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern, also Maske, Lichtdurchgang und Streifenwerte. Layout, Stift und Ausrichtungen sind ungeprüft.
+- **Nie zwischen zwei Geräten gelaufen.** Im Simulator getestet sind Protokoll, Einmal-Ausführung, Uhrenabgleich, Lupenausschnitt, Neigung, Lichterwarnung, das Zuschneiden der Livebilder, das Aufeinanderlegen verschobener Bilder, Anaglyphe und GIF. Finden, Bestätigen, Bildrate, Verzögerung, Wiederaufbau, Dateiübertragung und mehrere Kameras zugleich sind ungeprüft.
+- **Gleichzeitigkeit:** Der Abgleich der Uhren ist auf wenige Millisekunden angelegt, die Kamera selbst reagiert aber unterschiedlich schnell. Zu erwarten sind einige Hundertstelsekunden Abstand: genug für ruhige Motive, nicht für schnelle Bewegung. Gemessen ist das nicht.
+- **3D aus mehreren Kameras:** Am ruhigsten wirkt es mit etwa Augenabstand zwischen den Kameras, gleicher Brennweite und A bis D von links nach rechts. Stehen sie weit auseinander, springt der Hintergrund. Das Ausrichten ist im Simulator an künstlichen Bildern geprüft, an echten Aufnahmen nicht.
+- **3D aus einer Aufnahme:** An Kanten zwischen nah und fern dehnt sich das Bild leicht, weil hinter dem Motiv nichts aufgenommen wurde; die Verschiebung ist darum klein gehalten (2,2 % der Breite). Gerechnet wird ohne Ausschnitt und gemaltes Licht.
+- Ein räumliches Foto für Vision Pro und ein 3D-Modell entstehen nicht.
+- **Koppeln:** Das iPhone erkennt ein gekoppeltes iPad an einer Kennung, die das iPad mitschickt. Die Verbindung ist verschlüsselt, die Kennung aber kein Geheimnis im strengen Sinn; wer sie kennt und im selben Netz ist, könnte sich als dieses iPad ausgeben.
+- Teilen sich Studio und Kamera doch ein iCloud-Konto und kommt die Aufnahme erst über die Verbindung, kann iCloud ihre Daten später als Konflikt melden.
+- Das Livebild läuft nur, solange form35 auf dem iPhone im Vordergrund ist.
+- Film, Objektiv, Filter und Dauerlicht werden am iPhone gewählt; das iPad zeigt sie an.
+- Der Horizont gilt für das hochkant gehaltene iPhone.
+
+**Grenzen, bekannt:**
+- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern: Maske, Lichtdurchgang, Streifenwerte, Ausschnitt, Histogramm, Boards mit Einrasten, Verlauf und Speichern. Layout, Stift, Ziehen und Ausrichtungen sind ungeprüft.
 - Das iPad rechnet seine Miniaturen selbst und lädt dafür beim ersten Öffnen die Originale aus iCloud. Das dauert und braucht Netz.
 - Eine Aufnahme mit gemaltem Licht zeigt es auch auf dem iPhone; malen lässt es sich dort nicht.
-- Nicht gebaut: Leuchttisch mit frei verschiebbaren Bildern und Lupe, Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand, iPad als Sucher.
+- Canvas: Gruppen und der Export nur eines gewählten Bereichs fehlen; exportiert wird das ganze Board. Quer gedrehte Aufnahmen stehen dort im Hochformat-Rahmen.
+- Gemaltes Licht bezieht sich auf das Bild, wie es steht: Wer nach dem Malen um 90° dreht, verschiebt es. Die Kacheln der Übersicht bleiben hochkant und beschneiden quer gedrehte Bilder.
+- Nicht gebaut: Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand.
 
 ## iCloud
 
@@ -83,7 +125,8 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 | **Ablage** | Ist der Nutzer bei iCloud angemeldet, liegt das Archiv im iCloud-Ordner der App (Container `iCloud.pgtk.lichtwerk`): Originale, Aufnahmedaten, Rollen, Rezepte. Den Abgleich übernimmt iOS. Ohne iCloud liegt alles wie bisher auf dem Gerät |
 | Umzug | Beim ersten Start mit iCloud zieht das bisherige Archiv dorthin um. Vorhandenes wird nie überschrieben |
 | **Speicher sparen** | Ältere Originale werden vom Gerät genommen, sobald sie vollständig in iCloud liegen; die jüngsten 40 bleiben. Abschaltbar in den Einstellungen |
-| Zurückholen | Wird ein ausgelagertes Original gebraucht (Einzelbild, Darkroom, Export), lädt die App es und wartet bis zu 30 Sekunden. Die Übersicht braucht es nicht: Miniaturen liegen auf dem Gerät |
+| Zurückholen | Wird ein ausgelagertes Original gebraucht (Darkroom, Export), lädt die App es, ohne die übrige Arbeit anzuhalten |
+| Vorschauen | Jedes Gerät legt zu seinen Aufnahmen eine entwickelte Vorschau (600 Punkte) in iCloud. Übersicht und Einzelbild zeigen sie, solange das Original nicht auf dem Gerät liegt; ausgelagert wird erst, wenn die Vorschau existiert |
 | Anzeige | Einstellungen nennen, ob iCloud aktiv ist. Die Aufnahmedaten nennen, ob das Original auf dem Gerät oder in iCloud liegt |
 
 **Konfiguration:** Berechtigungen in `ci/Form35.entitlements` (iCloud Documents, ein Container). Im Entwickler-Account ist bei der App-ID die Fähigkeit iCloud mit diesem Container eingeschaltet. Der TestFlight-Workflow trägt die Berechtigungen vor dem Export in das unsignierte Archiv ein.
@@ -93,7 +136,7 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 - Ohne Netz ist ein ausgelagertes Bild nur als Miniatur da.
 - Meldet sich der Nutzer von iCloud ab, ist das Archiv auf dem Gerät nicht mehr zu sehen, bis er sich wieder anmeldet.
 - Alben ohne Aufnahmen und die Einstellungen gleichen sich nicht ab; Tags an Aufnahmen schon.
-- Änderungen eines zweiten Geräts erscheinen erst, wenn die App wieder in den Vordergrund kommt.
+- Änderungen eines zweiten Geräts erscheinen nach spätestens 15 Sekunden im Archiv oder beim Herunterziehen der Übersicht.
 
 ## Alben und Suche
 

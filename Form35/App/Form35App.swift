@@ -60,6 +60,8 @@ struct RootView: View {
                     case .camera: EmptyView()
                     case .darkroom: DarkroomScreen()
                     case .archive: ArchiveScreen()
+                    case .canvas: CanvasScreen()
+                    case .live: LiveScreen()
                     }
                 }
                 // Darkroom und Archiv legen sich weich über den Sucher und sinken beim Verlassen leicht zurück.
@@ -113,9 +115,16 @@ struct RootView: View {
             readWindowInsets()
             await app.prepareStorage()
             await app.library.load()
-            app.offloadOriginals()
+            app.publishPreviews()
             app.tagPending()
             if !AppModel.isPad { await app.camera.start() }
+            app.applyLivePreference()
+        }
+        .alert("iPad verbinden?", isPresented: Binding(get: { invitation != nil }, set: { if !$0 { app.liveHost?.answer(false) } })) {
+            Button("Verbinden") { app.liveHost?.answer(true) }
+            Button("Ablehnen", role: .cancel) { app.liveHost?.answer(false) }
+        } message: {
+            Text("„\(invitation ?? "")“ möchte das Livebild dieser Kamera zeigen und auslösen.")
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -123,17 +132,26 @@ struct RootView: View {
                 readWindowInsets()
                 if !AppModel.isRunningTests {
                     if !AppModel.isPad { Task { await app.camera.start() } }
+                    app.applyLivePreference()
                     Task {
                         await app.library.refresh()
-                        app.offloadOriginals()
+                        app.publishPreviews()
                     }
                 }
             case .background:
                 app.camera.suspend()
+                // Im Hintergrund gibt es kein Livebild. Die Leitung ruht; das Studio verbindet sich danach von selbst.
+                app.liveHost?.suspend()
             default:
                 break
             }
         }
+    }
+
+    /// Name des iPads, das sich gerade verbinden möchte.
+    private var invitation: String? {
+        if case .asking(let name) = app.liveHost?.state { return name }
+        return nil
     }
 
     private func readWindowInsets() {
@@ -157,7 +175,7 @@ struct MenuBar: View {
     @Environment(\.theme) private var theme
 
     /// Über Bildern gilt helle Schrift auf dunklem Grund, sonst die Farben des Gehäuses.
-    private var overImage: Bool { app.tab != .darkroom && !(app.tab == .archive && app.archiveGrid) }
+    private var overImage: Bool { app.tab != .darkroom && app.tab != .canvas && app.tab != .live && !(app.tab == .archive && app.archiveGrid) }
 
     var body: some View {
         let dim = overImage ? Palette.ivory.opacity(0.62) : theme.dim

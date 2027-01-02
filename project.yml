@@ -25,6 +25,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: form35
         CODE_SIGN_ENTITLEMENTS: ci/Form35.entitlements
+        INFOPLIST_FILE: ci/Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "form35 zeigt das Livebild im Sucher und nimmt Fotos auf."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "form35 zeigt damit Ort, Sonnenstand sowie goldene und blaue Stunde im Sucher."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "form35 sichert damit Deine Favoriten in die Fotos-App."

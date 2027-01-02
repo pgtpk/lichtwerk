@@ -23,6 +23,8 @@ final class Library {
     private let repository: (any PhotoRepository)?
     private let defaults: UserDefaults
     private var didLoad = false
+    /// Zählt eigene Änderungen, damit ein gleichzeitiges Neueinlesen sie nicht mit älterem Stand überschreibt.
+    private var changes = 0
 
     init(profiles: ProfileLibrary, repository: (any PhotoRepository)?, defaults: UserDefaults = .standard) {
         self.profiles = profiles
@@ -148,17 +150,20 @@ final class Library {
     // MARK: - Aufnahmen
 
     func add(_ shot: ShotRecord) {
+        changes += 1
         shots.append(shot)
     }
 
     func update(_ shot: ShotRecord) async {
         guard let index = shots.firstIndex(where: { $0.id == shot.id }) else { return }
+        changes += 1
         shots[index] = shot
         do {
             try await repository?.update(shot)
         } catch {
             notice = "Die Änderung ließ sich nicht sichern."
         }
+        changes += 1
     }
 
     /// Sichert nur die Entwicklungswerte. Alles andere bleibt, wie es inzwischen im Archiv steht,
@@ -167,6 +172,19 @@ final class Library {
         guard var current = shots.first(where: { $0.id == id }) else { return }
         current.settings = settings
         await update(current)
+    }
+
+    /// Wendet ein Rezept auf mehrere Aufnahmen an. Gibt zurück, wie viele sich dadurch geändert haben.
+    @discardableResult
+    func apply(_ recipe: Recipe, to ids: Set<UUID>) async -> Int {
+        var changed = 0
+        for shot in shots where ids.contains(shot.id) {
+            let next = shot.settings.applying(recipe.settings)
+            guard next != shot.settings else { continue }
+            await updateSettings(of: shot.id, to: next)
+            changed += 1
+        }
+        return changed
     }
 
     // MARK: - Alben
@@ -203,8 +221,11 @@ final class Library {
     /// Liest die Aufnahmen neu, etwa wenn ein anderes Gerät über iCloud welche ergänzt hat.
     func refresh() async {
         guard didLoad, let repository else { return }
+        let before = changes
         let current = await repository.loadAll()
-        if current.map(\.id) != shots.map(\.id) || current.count != shots.count { shots = current }
+        // Hat sich währenddessen hier etwas geändert, gilt der eigene Stand; das nächste Einlesen holt den Rest.
+        guard before == changes, current != shots else { return }
+        shots = current
     }
 
     func markSavedToPhotos(_ id: UUID) async {
@@ -230,6 +251,7 @@ final class Library {
             notice = "Die Aufnahme ließ sich nicht löschen."
             return false
         }
+        changes += 1
         shots.removeAll { $0.id == shot.id }
         return true
     }

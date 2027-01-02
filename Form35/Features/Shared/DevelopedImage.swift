@@ -44,6 +44,13 @@ struct DevelopedImage: View {
                 image = stored.cgImage
                 return
             }
+            // Liegt das Original nur in iCloud, genügt für die Übersicht die Vorschau von dort.
+            if size <= ThumbnailStore.maximumSize, !app.isOriginalLocal(shot), let preview = await ThumbnailStore.readPreview(shot) {
+                guard !Task.isCancelled else { return }
+                app.thumbnails.store(preview.cgImage, for: key)
+                withAnimation(Motion.fade) { image = preview.cgImage }
+                return
+            }
             guard let developer = app.developer else {
                 failed = true
                 return
@@ -53,7 +60,10 @@ struct DevelopedImage: View {
             if let result {
                 app.thumbnails.store(result.cgImage, for: key)
                 withAnimation(Motion.fade) { image = result.cgImage }
-                Task.detached(priority: .utility) { ThumbnailStore.write(result.cgImage, shot: shot, size: size) }
+                Task.detached(priority: .utility) {
+                    ThumbnailStore.write(result.cgImage, shot: shot, size: size)
+                    if size == ThumbnailStore.previewSize { ThumbnailStore.writePreview(result.cgImage, shot: shot) }
+                }
             } else {
                 failed = true
             }
@@ -241,5 +251,24 @@ struct ZoomableImage: UIViewRepresentable {
                 scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
             }
         }
+    }
+}
+
+/// Ein Wackelbild: benachbarte Ansichten im Wechsel, hin und zurück. So wird der Raum ohne Brille sichtbar.
+struct WiggleView: View {
+    let frames: [CGImage]
+    var interval = 0.14
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: interval)) { context in
+            let order = StereoMath.sweep(count: frames.count)
+            if !order.isEmpty {
+                let step = Int(context.date.timeIntervalSinceReferenceDate / interval) % order.count
+                Image(decorative: frames[order[step]], scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        }
+        .accessibilityLabel("Räumliches Wackelbild aus \(frames.count) Ansichten")
     }
 }

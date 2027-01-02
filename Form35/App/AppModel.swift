@@ -7,7 +7,7 @@ import UIKit
 @Observable
 final class AppModel {
     enum Tab: String, CaseIterable, Identifiable, Sendable {
-        case camera, darkroom, archive
+        case camera, darkroom, archive, canvas, live
 
         var id: String { rawValue }
 
@@ -16,6 +16,8 @@ final class AppModel {
             case .camera: "Camera"
             case .darkroom: "Darkroom"
             case .archive: "Archive"
+            case .canvas: "Canvas"
+            case .live: "Live"
             }
         }
     }
@@ -37,7 +39,7 @@ final class AppModel {
     /// Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone.
     static let isPad = UIDevice.current.userInterfaceIdiom == .pad
     /// Die Bereiche, die es auf diesem Gerät gibt.
-    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom] : Tab.allCases }
+    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom, .canvas, .live] : [.camera, .darkroom, .archive] }
 
     /// Suche im Archiv: gesetzte Bausteine (Tags, Alben, Zeiträume) und die laufende Eingabe.
     var archiveTokens: [SearchToken] = []
@@ -48,6 +50,8 @@ final class AppModel {
     private let fileRepository: FilePhotoRepository?
     /// Zeitraum, auf den das Archiv eingegrenzt ist.
     var archivePeriod = ArchivePeriod.all
+    private var publishing = false
+    private var previewAttempted = Set<UUID>()
     private var savingFavorites = false
     private var photosDenied = false
     private var saveAttempted = Set<UUID>()
@@ -62,6 +66,12 @@ final class AppModel {
     let developer: Developer?
     let thumbnails = ThumbnailCache()
     let location = LocationService()
+    /// Die Boards der Arbeitsfläche auf dem iPad.
+    let boards: BoardStore
+    /// iPhone: lässt sich von einem iPad als Kamera finden, wenn es erlaubt ist.
+    let liveHost: LiveHost?
+    /// iPad: Monitor für die Kamera des iPhones.
+    let liveMonitor: LiveMonitor
     private let repository: (any PhotoRepository)?
 
     init() {
@@ -73,33 +83,72 @@ final class AppModel {
         let fileRepository = storage.map { FilePhotoRepository(storage: $0) }
         let repository: (any PhotoRepository)? = fileRepository
         usesCloud = storage?.isCloud == true
+        ThumbnailStore.usePreviewFolder(storage?.isCloud == true ? storage?.previews : nil)
         localStorage = located.local
         self.fileRepository = fileRepository
+        boards = BoardStore(repository: fileRepository)
         let renderer = FilmRenderer()
         let library = Library(profiles: profiles, repository: repository)
         self.repository = repository
         self.renderer = renderer
         self.library = library
-        camera = CameraModel(
-            session: CameraSession(renderer: renderer),
-            repository: repository,
-            library: library,
-            haptics: Haptics()
-        )
+        let session = CameraSession(renderer: renderer)
+        let camera = CameraModel(session: session, repository: repository, library: library, haptics: Haptics())
+        self.camera = camera
+        let developer: Developer?
         if let renderer, let repository {
             developer = Developer(renderer: renderer, profiles: profiles) { repository.originalURL(for: $0) }
         } else {
             developer = nil
         }
+        self.developer = developer
+        liveHost = Self.isPad ? nil : LiveHost(
+            camera: camera, library: library, developer: developer, frames: session.liveFrames,
+            originalURL: { repository?.originalURL(for: $0) }
+        )
+        liveMonitor = LiveMonitor(renderer: renderer, profiles: profiles)
         // Der Ort kommt nur in die Aufnahme, wenn das Icon „Ort“ eingeschaltet ist.
         let location = location
         camera.placeProvider = {
             UserDefaults.standard.bool(forKey: Pref.showLocation) ? location.place : nil
         }
+        liveMonitor.deliver = { [weak self] delivery in await self?.importLive(delivery) }
         if Self.isPad {
             // Das iPad öffnet mit der Übersicht des Archivs.
             tab = .archive
             archiveGrid = true
+        }
+    }
+
+    /// Macht das iPhone für ein iPad sichtbar oder nimmt es wieder aus dem Netz, je nach Einstellung.
+    func applyLivePreference() {
+        guard let liveHost, !Self.isRunningTests else { return }
+        if UserDefaults.standard.bool(forKey: Pref.liveAllowed) {
+            liveHost.start()
+        } else {
+            liveHost.stop()
+        }
+    }
+
+    /// Nimmt eine Aufnahme, die eine Kamera über die Live-Verbindung geschickt hat, ins Archiv des Studios:
+    /// Original und Daten, dazu das Album der Sitzung und die Kamera als Tag. Ein gemeinsames iCloud-Konto braucht es nicht.
+    private func importLive(_ delivery: LiveMonitor.Delivery) async {
+        let file = delivery.file
+        defer { try? FileManager.default.removeItem(at: file) }
+        // Liegt die Aufnahme schon im Archiv (dasselbe iCloud-Konto), kommt sie nicht ein zweites Mal.
+        guard let repository, !library.shots.contains(where: { $0.id == delivery.record.id }) else { return }
+        let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+        guard let data else { return }
+        var record = delivery.record
+        let album = library.addAlbum("Session " + Date().formatted(.dateTime.day(.twoDigits).month(.twoDigits).year())) ?? "Session"
+        record.tags = ShotTags.adding("Kamera \(delivery.camera)", to: ShotTags.adding(album, to: record.tags))
+        record.savedToPhotos = nil
+        if let group = delivery.group { record.pairID = group }
+        do {
+            try await repository.save(original: data, record: record)
+            library.add(record)
+        } catch {
+            library.notice = "Eine Aufnahme der Kamera ließ sich nicht sichern."
         }
     }
 
@@ -170,10 +219,28 @@ final class AppModel {
         if moved > 0 { library.notice = "Das Archiv liegt jetzt in iCloud." }
     }
 
-    /// Nimmt ältere Originale vom Gerät, sobald sie vollständig in iCloud liegen. Die jüngsten bleiben.
+    /// Legt für jede Aufnahme, deren Original hier liegt, eine entwickelte Vorschau in iCloud ab.
+    /// Damit steht die Übersicht auf jedem Gerät, auch wo das Original fehlt. Danach wird ausgelagert.
+    func publishPreviews() {
+        guard usesCloud, !publishing, !Self.isRunningTests, let developer else { return }
+        publishing = true
+        Task {
+            for shot in library.shots.reversed() where !previewAttempted.contains(shot.id) {
+                guard !ThumbnailStore.previewExists(shot), isOriginalLocal(shot) else { continue }
+                previewAttempted.insert(shot.id)
+                guard let image = await developer.image(for: shot, maxLongSide: ThumbnailStore.previewSize) else { continue }
+                await Task.detached(priority: .utility) { ThumbnailStore.writePreview(image.cgImage, shot: shot) }.value
+            }
+            publishing = false
+            offloadOriginals()
+        }
+    }
+
+    /// Nimmt ältere Originale vom Gerät, sobald sie vollständig in iCloud liegen. Die jüngsten bleiben,
+    /// und ebenso jede Aufnahme, für die noch keine Vorschau in iCloud liegt.
     func offloadOriginals() {
         guard usesCloud, let fileRepository, UserDefaults.standard.bool(forKey: Pref.cloudOffload) else { return }
-        let candidates = CloudFiles.candidates(library.shots, keep: Pref.cloudKeepLocal)
+        let candidates = CloudFiles.candidates(library.shots, keep: Pref.cloudKeepLocal).filter(ThumbnailStore.previewExists)
         guard !candidates.isEmpty else { return }
         Task.detached(priority: .utility) { _ = await fileRepository.offload(candidates) }
     }
@@ -201,6 +268,17 @@ final class AppModel {
             let image = stampText.map { Exporter.stamp(developed.cgImage, text: $0) } ?? developed.cgImage
             guard let data = try? Exporter.data(image: image, format: format, metadata: metadata) else { return nil }
             return try? Exporter.writeTemporary(data, name: Exporter.fileName(shot: shot, roll: roll, format: format))
+        }.value
+    }
+
+    /// Das unveränderte Original als Datei zum Teilen, mit sprechendem Namen. Liegt es nur in iCloud, wird es geholt.
+    func originalFile(_ shot: ShotRecord) async -> URL? {
+        guard let source = repository?.originalURL(for: shot) else { return nil }
+        await CloudFiles.fetch(source)
+        let roll = library.roll(for: shot)
+        return await Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let data = try? Data(contentsOf: source) else { return nil }
+            return try? Exporter.writeTemporary(data, name: Exporter.originalFileName(shot: shot, roll: roll))
         }.value
     }
 

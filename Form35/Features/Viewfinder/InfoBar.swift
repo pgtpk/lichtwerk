@@ -239,6 +239,7 @@ struct SettingsSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Pref.cleanViewfinder) private var clean = true
+    @AppStorage(Pref.liveAllowed) private var liveAllowed = false
     @AppStorage(Pref.idleDelay) private var delay = 3.0
     @AppStorage(Pref.infoAlwaysVisible) private var infoAlways = false
     @AppStorage(Pref.showLocation) private var showLocation = false
@@ -291,6 +292,23 @@ struct SettingsSheet: View {
                 toggle("Schärfekanten (Peaking)", $peaking)
                 toggle("Überbelichtung (Zebra)", $zebra)
 
+                section("iPad")
+                toggle("iPad als Monitor", $liveAllowed)
+                    .onChange(of: liveAllowed) { _, _ in app.applyLivePreference() }
+                Text(liveText)
+                    .font(Typography.label)
+                    .foregroundStyle(theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Gekoppelte iPads verbinden sich ohne Rückfrage. Hier lässt sich das zurücknehmen.
+                ForEach(app.liveHost?.trusted ?? []) { device in
+                    row(device.name) {
+                        Button("Entkoppeln") { app.liveHost?.forget(device.id) }
+                            .font(Typography.control)
+                            .foregroundStyle(Palette.signalRed)
+                            .buttonStyle(.plain)
+                    }
+                }
+
                 section("iCloud")
                 if app.usesCloud {
                     toggle("Speicher sparen", $cloudOffload)
@@ -326,6 +344,11 @@ struct SettingsSheet: View {
         }
         .scrollIndicators(.hidden)
         .animation(Motion.quick, value: clean)
+    }
+
+    private var liveText: String {
+        if case .connected(let name) = app.liveHost?.state { return "Verbunden mit „\(name)“." }
+        return "Ein iPad mit form35 in der Nähe zeigt dann das Livebild und kann auslösen. Ein neues iPad wird einmal auf dem iPhone bestätigt und bleibt dann gekoppelt; die Bilder bleiben zwischen den Geräten."
     }
 
     private func section(_ title: String) -> some View {

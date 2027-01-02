@@ -26,6 +26,13 @@ struct DarkroomScreen: View {
     @State private var brush = Brush.medium
     @State private var draft: LightMask?
     @State private var lastPaint = Date.distantPast
+    /// Ausschnitt: der Stand, von dem eine Geste ausgeht.
+    @State private var reframeStart: Reframe?
+    /// Die App liest gerade das Bild, um den Ausschnitt vorzuschlagen.
+    @State private var analysing = false
+    /// iPad im Querformat: Seitenleiste mit allen Reglern, und die Helligkeitsverteilung des Bilds.
+    @State private var inspectorOpen = true
+    @State private var histogram: [Double] = []
 
     /// Breite des Pinsels als Anteil der Bildbreite.
     private enum Brush: Double, CaseIterable, Identifiable {
@@ -62,6 +69,7 @@ struct DarkroomScreen: View {
     private enum Tool: Hashable {
         case adjustment(Adjustment)
         case bokeh
+        case frame
         case light
         case filter
         case history
@@ -71,6 +79,7 @@ struct DarkroomScreen: View {
             switch self {
             case .adjustment(let adjustment): adjustment.title
             case .bokeh: "Bokeh"
+            case .frame: "Ausschnitt"
             case .light: "Licht"
             case .filter: "Filter"
             case .history: "Verlauf"
@@ -87,6 +96,46 @@ struct DarkroomScreen: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
+            // Auf dem iPad im Querformat stehen Bild und Regler nebeneinander; sonst liegt die Werkbank unter dem Bild.
+            if AppModel.isPad, proxy.size.width > proxy.size.height, let shot {
+                wideLayout(shot)
+            } else {
+                compactLayout
+            }
+        }
+        .background(theme.body)
+        .task(id: app.darkroomShotID) { await open() }
+        .task(id: RenderKey(shot: shot?.id, session: session?.shotID, settings: shot?.settings, before: showBefore)) {
+            await render()
+        }
+        .task(id: StripKey(on: stripsOn, tool: tool, session: session?.shotID, settings: shot?.settings)) {
+            await renderStrips()
+        }
+        .onChange(of: tool) { _, new in
+            // Der Teststreifen gehört zu einem Regler; bei jedem anderen Werkzeug endet er.
+            if case .adjustment = new {} else { stripsOn = false }
+            draft = nil
+        }
+        .background { shortcuts }
+    }
+
+    /// Tastatur am iPad: Rückgängig, Wiederholen, vorige und nächste Aufnahme, Seitenleiste.
+    private var shortcuts: some View {
+        ZStack {
+            Button("Rückgängig") { travel(-1) }.keyboardShortcut("z", modifiers: .command)
+            Button("Wiederholen") { travel(1) }.keyboardShortcut("z", modifiers: [.command, .shift])
+            Button("Vorige Aufnahme") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Nächste Aufnahme") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Seitenleiste") { withAnimation(Motion.settle) { inspectorOpen.toggle() } }
+                .keyboardShortcut("i", modifiers: .command)
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var compactLayout: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: insets.top + MenuBar.height + Spacing.xs)
             if let shot {
@@ -107,18 +156,6 @@ struct DarkroomScreen: View {
                     .foregroundStyle(theme.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        .background(theme.body)
-        .task(id: app.darkroomShotID) { await open() }
-        .task(id: RenderKey(shot: shot?.id, session: session?.shotID, settings: shot?.settings, before: showBefore)) {
-            await render()
-        }
-        .task(id: StripKey(on: stripsOn, tool: tool, session: session?.shotID, settings: shot?.settings)) {
-            await renderStrips()
-        }
-        .onChange(of: tool) { _, _ in
-            stripsOn = false
-            draft = nil
         }
     }
 
@@ -173,6 +210,47 @@ struct DarkroomScreen: View {
                 )
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
+            }
+            if tool == .frame, !showBefore, let rect = imageRect(in: size) {
+                // Ausschnitt: Ziehen verschiebt das Bild im Rahmen, zwei Finger vergrößern.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .gesture(
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { value in
+                                let start = reframeStart ?? shot.settings.reframe ?? Reframe()
+                                reframeStart = start
+                                var next = start
+                                // Nach einer Vierteldrehung zeigt „rechts“ im Bild in eine andere Richtung der Aufnahme.
+                                let move = start.sourceDirection(
+                                    dx: Double(value.translation.width / rect.width), dy: Double(value.translation.height / rect.height)
+                                )
+                                next.x = start.x - move.x * 2.4
+                                next.y = start.y - move.y * 2.4
+                                setReframe(next.clamped)
+                            }
+                            .onEnded { _ in
+                                reframeStart = nil
+                                commit("Ausschnitt verschoben")
+                            }
+                    )
+                    .simultaneousGesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                let start = reframeStart ?? shot.settings.reframe ?? Reframe()
+                                reframeStart = start
+                                var next = start
+                                next.zoom = start.zoom * Double(value.magnification)
+                                setReframe(next.clamped)
+                            }
+                            .onEnded { _ in
+                                reframeStart = nil
+                                commit("Ausschnitt vergrößert")
+                            }
+                    )
+                    .accessibilityHidden(true)
             }
             if tool == .bokeh, !showBefore, let rect = imageRect(in: size) {
                 // Die Marke zeigt, wo die Schärfe liegt.
@@ -276,16 +354,13 @@ struct DarkroomScreen: View {
                         commit("Blende " + ExposureFormat.aperture(stop.value))
                     }
                     .padding(.horizontal, 20)
+                case .frame:
+                    frameControls(shot)
+                        .padding(.horizontal, Spacing.xs)
                 case .light:
-                    // Abwedeln hellt auf, Nachbelichten dunkelt ab; dahinter die Breite des Pinsels.
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.m) {
-                            ChipPicker(options: LightMode.all, title: { $0.title }, selection: LightMode(burning: burning)) { mode in
-                                burning = mode.burning
-                            }
-                            ChipPicker(options: Brush.allCases, title: { $0.title }, selection: brush) { brush = $0 }
-                        }
-                        .padding(.horizontal, 20)
+                        lightControls
+                            .padding(.horizontal, 20)
                     }
                 case .filter:
                     ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
@@ -358,6 +433,7 @@ struct DarkroomScreen: View {
     private func detail(for shot: ShotRecord) -> String {
         switch tool {
         case .bokeh: "Ins Bild tippen setzt die Schärfe"
+        case .frame: shot.settings.reframe.map { String(format: "%.1f× · %+.1f°", $0.zoom, $0.rotation + Double($0.quarter) * 90) } ?? "Ziehen und mit zwei Fingern vergrößern"
         case .light: "Mit Stift oder Finger ins Bild malen"
         case .filter: shot.settings.filter.title
         case .history: "Stand \(position + 1) von \(history.count)"
@@ -380,6 +456,7 @@ struct DarkroomScreen: View {
         var list = Adjustment.allCases.filter { $0.appliesToMonochrome || !mono }.map(Tool.adjustment)
         // Schärfentiefe gibt es nur für Aufnahmen mit Tiefenkarte; dann steht sie vorn.
         if shot.hasDepth { list.insert(.bokeh, at: 0) }
+        list.append(.frame)
         // Gemaltes Licht gehört zum iPad: Es braucht Fläche und am besten den Stift.
         if AppModel.isPad { list.append(.light) }
         if mono { list.append(.filter) }
@@ -440,6 +517,7 @@ struct DarkroomScreen: View {
         switch entry {
         case .adjustment(let adjustment): adjustment.value(in: shot.settings) != adjustment.neutralValue
         case .bokeh: shot.settings.focusX != nil
+        case .frame: shot.settings.reframe != nil
         case .light: shot.settings.light != nil
         case .filter: shot.settings.filter != .neutral
         case .history: position > 0
@@ -477,13 +555,7 @@ struct DarkroomScreen: View {
 
                 ForEach(library.recipes) { recipe in
                     Button(recipe.name) {
-                        let kept = shot.settings
-                        change {
-                            $0 = recipe.settings
-                            $0.aperture = kept.aperture
-                            $0.focusX = kept.focusX
-                            $0.focusY = kept.focusY
-                        }
+                        change { $0 = $0.applying(recipe.settings) }
                         commit(recipe.name)
                     }
                     .font(Typography.control)
@@ -582,6 +654,306 @@ struct DarkroomScreen: View {
         position = 0
         if !tools(for: target).contains(tool) { tool = .adjustment(.exposure) }
         session = await app.developer?.makeSession(for: target, maxLongSide: 1600)
+    }
+
+    // MARK: - Ausschnitt
+
+    private func setReframe(_ frame: Reframe) {
+        change { $0.reframe = frame.isIdentity ? nil : frame }
+    }
+
+    /// Ausschnitt: Vierteldrehung, feine Drehung am Lineal, dazu zwei Vorschläge, die das Bild selbst liest.
+    private func frameControls(_ shot: ShotRecord) -> some View {
+        HStack(spacing: 0) {
+            iconButton("rotate.right", label: "Um 90 Grad drehen", enabled: true) {
+                setReframe((shot.settings.reframe ?? Reframe()).turned)
+                app.camera.haptics.detent()
+                commit("Gedreht")
+            }
+            rotationRuler(shot)
+            iconButton("level", label: "Gerade ausrichten", enabled: !analysing) { straighten() }
+            iconButton("crop", label: "Auf das Motiv zuschneiden", enabled: !analysing) { frameSubject() }
+        }
+        .opacity(analysing ? 0.6 : 1)
+        .animation(Motion.fade, value: analysing)
+    }
+
+    /// Liest die Schieflage an Horizont und Kanten und dreht das Bild gerade.
+    private func straighten() {
+        guard let shot, let developer = app.developer else { return }
+        analysing = true
+        Task {
+            let plain = await developer.analysisImage(for: shot)
+            let tilt = await Task.detached(priority: .userInitiated) { plain.flatMap { FrameAnalyzer.tilt(of: $0.cgImage) } }.value
+            analysing = false
+            guard self.shot?.id == shot.id else { return }
+            guard let tilt else {
+                library.notice = "Keine klare Linie zum Ausrichten gefunden."
+                return
+            }
+            var frame = self.shot?.settings.reframe ?? Reframe()
+            let rotation = (tilt * 2).rounded() / 2
+            guard rotation != frame.rotation else {
+                library.notice = "Das Bild steht schon gerade."
+                return
+            }
+            frame.rotation = rotation
+            withAnimation(Motion.settle) { setReframe(frame.clamped) }
+            app.camera.haptics.detent()
+            commit(String(format: "Ausgerichtet %+.1f°", rotation))
+        }
+    }
+
+    /// Sucht das Motiv und legt den Ausschnitt mit etwas Luft darum.
+    private func frameSubject() {
+        guard let shot, let developer = app.developer, let session else { return }
+        let aspect = Double(session.width) / Double(max(session.height, 1))
+        analysing = true
+        Task {
+            let plain = await developer.analysisImage(for: shot)
+            let subject = await Task.detached(priority: .userInitiated) { plain.flatMap { FrameAnalyzer.subject(in: $0.cgImage) } }.value
+            analysing = false
+            guard self.shot?.id == shot.id else { return }
+            let current = self.shot?.settings.reframe ?? Reframe()
+            guard let subject, let frame = ReframeMath.framing(subject: subject, keeping: current, aspect: aspect) else {
+                library.notice = subject == nil ? "Kein Motiv gefunden, auf das sich zuschneiden ließe." : "Das Motiv füllt das Bild bereits."
+                return
+            }
+            withAnimation(Motion.settle) { setReframe(frame) }
+            app.camera.haptics.detent()
+            commit("Auf das Motiv zugeschnitten")
+        }
+    }
+
+    /// Drehung am Lineal, in halben Grad.
+    private func rotationRuler(_ shot: ShotRecord) -> some View {
+        let rotation = shot.settings.reframe?.rotation ?? 0
+        return Ruler(
+            value: rotation, range: Reframe.rotationRange, step: 0.5, neutral: 0,
+            tint: rotation == 0 ? Palette.signalRed : Palette.amber,
+            onChange: { value in
+                var frame = self.shot?.settings.reframe ?? Reframe()
+                frame.rotation = value
+                setReframe(frame.clamped)
+                app.camera.haptics.detent()
+            },
+            onEnd: { commit(String(format: "Drehung %+.1f°", self.shot?.settings.reframe?.rotation ?? 0)) }
+        )
+        .accessibilityLabel("Drehung")
+    }
+
+    /// Abwedeln hellt auf, Nachbelichten dunkelt ab; dahinter die Breite des Pinsels.
+    private var lightControls: some View {
+        HStack(spacing: Spacing.m) {
+            ChipPicker(options: LightMode.all, title: { $0.title }, selection: LightMode(burning: burning)) { mode in
+                burning = mode.burning
+            }
+            ChipPicker(options: Brush.allCases, title: { $0.title }, selection: brush) { brush = $0 }
+        }
+    }
+
+    // MARK: - iPad im Querformat
+
+    /// Bild links, rechts die Seitenleiste mit allen Reglern auf einmal. Die Leiste lässt sich einklappen,
+    /// dann gehört die ganze Fläche dem Bild.
+    private func wideLayout(_ shot: ShotRecord) -> some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: insets.top + MenuBar.height + Spacing.xs)
+                picture(shot)
+                    .padding(.bottom, insets.bottom)
+            }
+            if inspectorOpen {
+                inspector(shot)
+                    .frame(width: 348)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(Motion.settle) { inspectorOpen.toggle() }
+            } label: {
+                Image(systemName: "sidebar.trailing")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(inspectorOpen ? theme.ink : Palette.ivory)
+                    .frame(width: 36, height: 36)
+                    .background(inspectorOpen ? theme.fill : Palette.carbon.opacity(0.62))
+                    .clipShape(Circle())
+                    .frame(width: Spacing.touch, height: Spacing.touch)
+            }
+            .buttonStyle(PressScale())
+            .hoverEffect(.highlight)
+            .padding(.top, insets.top)
+            .padding(.trailing, Spacing.s)
+            .accessibilityLabel(inspectorOpen ? "Seitenleiste ausblenden" : "Seitenleiste einblenden")
+        }
+    }
+
+    private func inspector(_ shot: ShotRecord) -> some View {
+        let mono = library.profiles.film(shot.filmID).isMonochrome
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(spacing: Spacing.xs) {
+                    iconButton("arrow.uturn.backward", label: "Rückgängig", enabled: position > 0) { travel(-1) }
+                    iconButton("arrow.uturn.forward", label: "Wiederholen", enabled: position < history.count - 1) { travel(1) }
+                    Spacer()
+                    iconButton("arrow.counterclockwise", label: "Zurück zum Original", enabled: shot.settings != shot.settings.cleared) {
+                        change { $0 = $0.cleared }
+                        commit("Original")
+                    }
+                }
+                .padding(.trailing, Spacing.touch)
+
+                HistogramView(bins: histogram)
+                    .frame(height: 56)
+
+                // Was eine Berührung im Bild tut.
+                pictureToolPicker(shot)
+                switch tool {
+                case .frame:
+                    frameControls(shot).frame(height: 56)
+                case .light:
+                    ScrollView(.horizontal, showsIndicators: false) { lightControls }
+                case .bokeh:
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        ChipPicker(
+                            options: ApertureStop.all, title: { ExposureFormat.aperture($0.value) },
+                            selection: ApertureStop(value: shot.settings.aperture ?? LensProfile.referenceAperture)
+                        ) { stop in
+                            change { $0.aperture = stop.value }
+                            commit("Blende " + ExposureFormat.aperture(stop.value))
+                        }
+                    }
+                default:
+                    EmptyView()
+                }
+
+                sliderGroup("Ton", [.exposure, .push, .grade, .black, .shadows, .highlights], shot: shot)
+                sliderGroup("Zeichnung", [.microcontrast, .grain, .halation, .vignette], shot: shot)
+                if mono {
+                    SectionLabel(text: "Filter")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        ChipPicker(options: ColorFilter.allCases, title: { $0.title }, selection: shot.settings.filter) { filter in
+                            change { $0.filter = filter }
+                            commit("Filter " + filter.title)
+                        }
+                    }
+                } else {
+                    sliderGroup("Farbe", [.temperature, .saturation], shot: shot)
+                }
+                SectionLabel(text: "Verlauf")
+                historyStrip.frame(height: 56).padding(.horizontal, -12)
+                SectionLabel(text: "Rezepte")
+                recipes(shot).frame(height: 56).padding(.horizontal, -12)
+            }
+            .padding(.horizontal, Spacing.m)
+            .padding(.top, insets.top + Spacing.xs)
+            .padding(.bottom, insets.bottom + Spacing.l)
+        }
+        .scrollIndicators(.hidden)
+        .background(theme.panel)
+    }
+
+    /// Wählt, was eine Berührung im Bild tut: nichts (nur ansehen), Ausschnitt, Licht malen oder Schärfe setzen.
+    private func pictureToolPicker(_ shot: ShotRecord) -> some View {
+        var entries: [(Tool?, String)] = [(nil, "Ansehen"), (.frame, "Ausschnitt"), (.light, "Licht")]
+        if shot.hasDepth { entries.append((.bokeh, "Bokeh")) }
+        let isPictureTool = tool == .frame || tool == .light || tool == .bokeh
+        return HStack(spacing: 2) {
+            ForEach(entries, id: \.1) { entry in
+                let selected = entry.0 == nil ? !isPictureTool : entry.0 == tool
+                Button {
+                    app.camera.haptics.detent()
+                    withAnimation(Motion.quick) { tool = entry.0 ?? .adjustment(.exposure) }
+                } label: {
+                    Text(entry.1)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(selected ? Palette.ivory : theme.dim)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(selected ? Palette.signalRed : Color.clear)
+                        .clipShape(Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(theme.fill)
+        .clipShape(Capsule())
+    }
+
+    private func sliderGroup(_ title: String, _ adjustments: [Adjustment], shot: ShotRecord) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            SectionLabel(text: title)
+            ForEach(adjustments) { adjustment in
+                sliderRow(adjustment, shot: shot)
+            }
+        }
+    }
+
+    /// Ein Regler der Seitenleiste. Orange, sobald er verändert ist; Doppeltipp setzt ihn zurück,
+    /// das Streifensymbol zeigt ihn als Teststreifen im Bild.
+    private func sliderRow(_ adjustment: Adjustment, shot: ShotRecord) -> some View {
+        let value = adjustment.value(in: shot.settings)
+        let changed = value != adjustment.neutralValue
+        let striped = stripsOn && tool == .adjustment(adjustment)
+        return VStack(spacing: 0) {
+            HStack(spacing: Spacing.xs) {
+                Text(adjustment.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.ink)
+                Spacer()
+                Button {
+                    app.camera.haptics.detent()
+                    withAnimation(Motion.quick) {
+                        if striped {
+                            stripsOn = false
+                        } else {
+                            tool = .adjustment(adjustment)
+                            stripsOn = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: striped ? "rectangle.split.3x1.fill" : "rectangle.split.3x1")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(striped ? Palette.signalRed : theme.dim)
+                        .frame(width: 32, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Teststreifen für \(adjustment.title)")
+                Text(valueText(value, adjustment: adjustment))
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(changed ? Palette.amber : theme.dim)
+                    .frame(width: 58, alignment: .trailing)
+                    .contentTransition(.numericText())
+            }
+            Slider(
+                value: Binding(
+                    get: { value },
+                    set: { raw in
+                        let snapped = (raw / adjustment.step).rounded() * adjustment.step
+                        change { adjustment.set(snapped, in: &$0) }
+                    }
+                ),
+                in: adjustment.range,
+                onEditingChanged: { editing in
+                    guard !editing, let current = self.shot else { return }
+                    commit(adjustment.title + " " + valueText(adjustment.value(in: current.settings), adjustment: adjustment))
+                }
+            )
+            .tint(changed ? Palette.amber : Palette.signalRed)
+            .accessibilityLabel(adjustment.title)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            change { adjustment.set(adjustment.neutralValue, in: &$0) }
+            commit(adjustment.title + " zurück")
+        }
     }
 
     // MARK: - Gemaltes Licht
@@ -690,6 +1062,7 @@ struct DarkroomScreen: View {
         let result = await developer.render(session, shot: shot, before: showBefore)?.cgImage
         guard !Task.isCancelled, let result else { return }
         image = result
+        if AppModel.isPad { histogram = Histogram.luminance(of: result) }
     }
 
     /// Ändert die Werte der gezeigten Aufnahme, ohne sie schon zu sichern.
@@ -793,4 +1166,25 @@ struct ApertureStop: Hashable, Identifiable {
     let value: Double
     var id: Double { value }
     static let all = LensProfile.apertures.map(ApertureStop.init(value:))
+}
+
+/// Die Helligkeitsverteilung des Bilds, von dunkel links nach hell rechts.
+struct HistogramView: View {
+    let bins: [Double]
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Canvas { context, size in
+            guard !bins.isEmpty else { return }
+            let width = size.width / CGFloat(bins.count)
+            for (index, value) in bins.enumerated() {
+                let height = max(CGFloat(value) * size.height, 0.5)
+                let bar = CGRect(x: CGFloat(index) * width, y: size.height - height, width: max(width - 1, 0.5), height: height)
+                context.fill(Path(bar), with: .color(theme.ink.opacity(0.55)))
+            }
+        }
+        .background(theme.fill)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityLabel("Helligkeitsverteilung")
+    }
 }
