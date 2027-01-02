@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **145 von 145 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **172 von 172 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -60,7 +60,7 @@ Ungeprüft ist alles, was man sehen oder anfassen muss, und alles, was nur am Ge
 
 ## iPad
 
-Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone. Die Aufnahmen kommen über iCloud.
+Dieselbe App, dieselbe Bundle-ID. Das iPhone ist die Kamera, das iPad das Studio: Archiv, Darkroom, Canvas und Live. Die Aufnahmen kommen über iCloud.
 
 | Funktion | Anmerkung |
 |---|---|
@@ -68,13 +68,40 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 | **Vergleich** | Zwei bis vier Aufnahmen wählen, dann das Vergleichssymbol: Sie stehen groß nebeneinander. Ein Tipp öffnet eine im Darkroom |
 | **Teststreifen** | Im Darkroom neben „Zurück zum Original". Das Bild steht in fünf Streifen mit gestuftem Wert des gewählten Reglers, wie der Probestreifen unter dem Vergrößerer. Ein Tipp auf einen Streifen übernimmt seinen Wert |
 | **Licht** | Eigenes Werkzeug: Abwedeln hellt auf, Nachbelichten dunkelt ab, gemalt mit Stift oder Finger. Der Druck des Stifts bestimmt die Stärke; drei Pinselbreiten. Die Maske gehört zur Entwicklung: nichtdestruktiv, im Verlauf rückgängig zu machen, und sie wandert über iCloud mit. Voller Ausschlag sind anderthalb Blenden |
-| Werkbank | schwebt als Platte unter dem Bild |
+| **Ausschnitt** | Werkzeug auf beiden Geräten: Bild verschieben, mit zwei Fingern vergrößern, am Lineal bis ±15° drehen. Nichtdestruktiv, das Seitenverhältnis 2:3 bleibt |
+| **Inspektor** | iPad im Querformat: Das Bild steht groß, rechts eine Spalte mit Histogramm, allen Reglern, Filter, Verlauf und Rezepten; sie lässt sich einklappen (⌘I). ⌘Z und ⇧⌘Z nehmen zurück und stellen wieder her, die Pfeiltasten blättern. Im Hochformat bleibt die Werkbank unter dem Bild |
+| **Canvas** | Freie Arbeitsfläche mit mehreren Boards. Aufnahmen aus der Ablage antippen oder hineinziehen, frei legen, an der Ecke vergrößern und drehen, Hilfslinien rasten an Kanten und Mitten anderer Bilder, Raster zuschaltbar. Notizen, Striche mit Stift oder Finger, Reihenfolge, Verlauf mit Rückgängig, Export des Boards als Bild. Die Aufnahmen selbst bleiben unberührt; das Board merkt sich nur ihre Lage und wandert über iCloud mit |
+| **Live** | Das iPad als Monitor der iPhone-Kamera, siehe unten |
+
+## Live: iPad als Monitor
+
+Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iPad den Bereich Live öffnen und die Kamera wählen. Das iPhone fragt vor jeder Verbindung.
+
+| Funktion | Anmerkung |
+|---|---|
+| Livebild | Der Leuchtrahmen der Kamera, etwa neun Bilder je Sekunde bei 720 Punkten, auf dem iPad durch den gewählten Film und das Objektiv gerechnet |
+| Auslöser | Großer Auslöser oder Leertaste. Die neue Aufnahme erscheint entwickelt für zweieinhalb Sekunden, dann kehrt das Livebild zurück. Die Miniatur daneben (oder L) wechselt zwischen Livebild und letzter Aufnahme |
+| Werte | Belichtungszeit, ISO, Blende, Brennweite, Korrektur und Fokus mit derselben Geste wie im Sucher: wischen verstellt, fest drücken wechselt Automatik (rot) und Hand (orange) |
+| Lupe | Bild gedrückt halten: Die Kamera schickt die Stelle vierfach vergrößert in voller Schärfe |
+| Hilfen | Histogramm und Anteil ausgefressener Lichter aus dem Bild der Kamera, Warnmaske, Drittelraster (G), Horizont aus dem Lagesensor des iPhones, Wechsel der Kamera |
+| Verbindung | Lokal zwischen den beiden Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; dasselbe iPad darf zwei Minuten lang ohne neue Frage zurück |
+| Protokoll | Versioniert (`LiveProtocol.version`); Geräte mit anderer Version werden nicht angeboten. Livebilder gehen ohne Wiederholung, Befehle und Zustand zuverlässig. Jeder Befehl trägt eine Kennung, wird bestätigt und höchstens einmal ausgeführt; bleibt die Bestätigung drei Sekunden aus, meldet es das iPad |
+
+**Konfiguration:** `ci/Info.plist` ergänzt die erzeugte Info.plist um `NSLocalNetworkUsageDescription` und `NSBonjourServices` (`_form35-live._tcp`, `_form35-live._udp`). iOS fragt beim ersten Einschalten auf beiden Geräten nach dem Zugriff auf das lokale Netz.
 
 **Grenzen, bekannt:**
-- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern, also Maske, Lichtdurchgang und Streifenwerte. Layout, Stift und Ausrichtungen sind ungeprüft.
+- **Nie zwischen zwei Geräten gelaufen.** Im Simulator getestet sind Protokoll, Einmal-Ausführung, Lupenausschnitt, Neigung, Lichterwarnung und das Zuschneiden der Livebilder. Finden, Bestätigen, Bildrate, Verzögerung und Wiederaufbau sind ungeprüft.
+- Das Livebild läuft nur, solange form35 auf dem iPhone im Vordergrund ist.
+- Das Original kommt nicht über diese Verbindung, sondern wie jede Aufnahme über iCloud ins Archiv des iPads; sofort zu sehen ist die entwickelte Vorschau.
+- Film, Objektiv, Filter und Dauerlicht werden am iPhone gewählt; das iPad zeigt sie an.
+- Der Horizont gilt für das hochkant gehaltene iPhone.
+
+**Grenzen, bekannt:**
+- **Auf keinem iPad gelaufen.** Gebaut und im Simulator getestet ist nur der gemeinsame Kern: Maske, Lichtdurchgang, Streifenwerte, Ausschnitt, Histogramm, Boards mit Einrasten, Verlauf und Speichern. Layout, Stift, Ziehen und Ausrichtungen sind ungeprüft.
 - Das iPad rechnet seine Miniaturen selbst und lädt dafür beim ersten Öffnen die Originale aus iCloud. Das dauert und braucht Netz.
 - Eine Aufnahme mit gemaltem Licht zeigt es auch auf dem iPhone; malen lässt es sich dort nicht.
-- Nicht gebaut: Leuchttisch mit frei verschiebbaren Bildern und Lupe, Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand, iPad als Sucher.
+- Canvas: Gruppen und der Export nur eines gewählten Bereichs fehlen; exportiert wird das ganze Board.
+- Nicht gebaut: Schärfe nachzeichnen, Ausflecken, eigene Filmkurven, Bildfolge, Abzug mit Papier und Rand.
 
 ## iCloud
 
@@ -83,7 +110,8 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 | **Ablage** | Ist der Nutzer bei iCloud angemeldet, liegt das Archiv im iCloud-Ordner der App (Container `iCloud.pgtk.lichtwerk`): Originale, Aufnahmedaten, Rollen, Rezepte. Den Abgleich übernimmt iOS. Ohne iCloud liegt alles wie bisher auf dem Gerät |
 | Umzug | Beim ersten Start mit iCloud zieht das bisherige Archiv dorthin um. Vorhandenes wird nie überschrieben |
 | **Speicher sparen** | Ältere Originale werden vom Gerät genommen, sobald sie vollständig in iCloud liegen; die jüngsten 40 bleiben. Abschaltbar in den Einstellungen |
-| Zurückholen | Wird ein ausgelagertes Original gebraucht (Einzelbild, Darkroom, Export), lädt die App es und wartet bis zu 30 Sekunden. Die Übersicht braucht es nicht: Miniaturen liegen auf dem Gerät |
+| Zurückholen | Wird ein ausgelagertes Original gebraucht (Darkroom, Export), lädt die App es, ohne die übrige Arbeit anzuhalten |
+| Vorschauen | Jedes Gerät legt zu seinen Aufnahmen eine entwickelte Vorschau (600 Punkte) in iCloud. Übersicht und Einzelbild zeigen sie, solange das Original nicht auf dem Gerät liegt; ausgelagert wird erst, wenn die Vorschau existiert |
 | Anzeige | Einstellungen nennen, ob iCloud aktiv ist. Die Aufnahmedaten nennen, ob das Original auf dem Gerät oder in iCloud liegt |
 
 **Konfiguration:** Berechtigungen in `ci/Form35.entitlements` (iCloud Documents, ein Container). Im Entwickler-Account ist bei der App-ID die Fähigkeit iCloud mit diesem Container eingeschaltet. Der TestFlight-Workflow trägt die Berechtigungen vor dem Export in das unsignierte Archiv ein.
@@ -93,7 +121,7 @@ Dieselbe App, dieselbe Bundle-ID. Auf dem iPad ist form35 Dunkelkammer und Archi
 - Ohne Netz ist ein ausgelagertes Bild nur als Miniatur da.
 - Meldet sich der Nutzer von iCloud ab, ist das Archiv auf dem Gerät nicht mehr zu sehen, bis er sich wieder anmeldet.
 - Alben ohne Aufnahmen und die Einstellungen gleichen sich nicht ab; Tags an Aufnahmen schon.
-- Änderungen eines zweiten Geräts erscheinen erst, wenn die App wieder in den Vordergrund kommt.
+- Änderungen eines zweiten Geräts erscheinen nach spätestens 15 Sekunden im Archiv oder beim Herunterziehen der Übersicht.
 
 ## Alben und Suche
 
