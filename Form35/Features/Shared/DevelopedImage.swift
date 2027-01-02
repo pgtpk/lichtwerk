@@ -44,6 +44,13 @@ struct DevelopedImage: View {
                 image = stored.cgImage
                 return
             }
+            // Liegt das Original nur in iCloud, genügt für die Übersicht die Vorschau von dort.
+            if size <= ThumbnailStore.maximumSize, !app.isOriginalLocal(shot), let preview = await ThumbnailStore.readPreview(shot) {
+                guard !Task.isCancelled else { return }
+                app.thumbnails.store(preview.cgImage, for: key)
+                withAnimation(Motion.fade) { image = preview.cgImage }
+                return
+            }
             guard let developer = app.developer else {
                 failed = true
                 return
@@ -53,7 +60,10 @@ struct DevelopedImage: View {
             if let result {
                 app.thumbnails.store(result.cgImage, for: key)
                 withAnimation(Motion.fade) { image = result.cgImage }
-                Task.detached(priority: .utility) { ThumbnailStore.write(result.cgImage, shot: shot, size: size) }
+                Task.detached(priority: .utility) {
+                    ThumbnailStore.write(result.cgImage, shot: shot, size: size)
+                    if size == ThumbnailStore.previewSize { ThumbnailStore.writePreview(result.cgImage, shot: shot) }
+                }
             } else {
                 failed = true
             }

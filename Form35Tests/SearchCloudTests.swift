@@ -122,6 +122,40 @@ final class AlbumTests: XCTestCase {
 }
 
 final class CloudFilesTests: XCTestCase {
+    func testWithoutICloudThereIsNoPreviewFolder() {
+        let shot = ShotRecord(
+            id: UUID(), capturedAt: Date(), originalFile: "a.heic",
+            crop: CropRect(x: 0, y: 0, width: 1, height: 1), focalLength: 50, baseFocalLength: 26,
+            exposureBias: 0, pixelWidth: 4000, pixelHeight: 6000
+        )
+        ThumbnailStore.usePreviewFolder(nil)
+        XCTAssertNil(ThumbnailStore.previewURL(shot))
+        XCTAssertFalse(ThumbnailStore.previewExists(shot))
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("form35-" + UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            ThumbnailStore.usePreviewFolder(nil)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        ThumbnailStore.usePreviewFolder(folder)
+        XCTAssertEqual(ThumbnailStore.previewURL(shot)?.lastPathComponent, ThumbnailStore.fileName(shot, size: ThumbnailStore.previewSize))
+        XCTAssertFalse(ThumbnailStore.previewExists(shot))
+        let context = CGContext(
+            data: nil, width: 4, height: 6, bitsPerComponent: 8, bytesPerRow: 16,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+        if let image = context?.makeImage() {
+            ThumbnailStore.writePreview(image, shot: shot)
+            XCTAssertTrue(ThumbnailStore.previewExists(shot))
+            var changed = shot
+            changed.settings.exposure = 1
+            XCTAssertFalse(ThumbnailStore.previewExists(changed), "Eine geänderte Entwicklung braucht eine neue Vorschau")
+        } else {
+            XCTFail("Kein Testbild")
+        }
+    }
+
     func testTheNewestOriginalsStayOnTheDevice() {
         let shots = (0..<10).map { index in
             ShotRecord(
@@ -135,7 +169,7 @@ final class CloudFilesTests: XCTestCase {
         XCTAssertTrue(CloudFiles.candidates(shots, keep: 40).isEmpty)
     }
 
-    func testLocalFilesCountAsLocalAndAreNeverOffloaded() throws {
+    func testLocalFilesCountAsLocalAndAreNeverOffloaded() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("form35-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -143,14 +177,21 @@ final class CloudFilesTests: XCTestCase {
         try Data([1, 2, 3]).write(to: file)
         XCTAssertTrue(CloudFiles.isLocal(file))
         XCTAssertTrue(CloudFiles.exists(file))
-        XCTAssertTrue(CloudFiles.materialize(file, timeout: 0.1))
+        let present = await CloudFiles.fetch(file, timeout: 0.1)
+        XCTAssertTrue(present)
         XCTAssertFalse(CloudFiles.offload(file), "Eine Datei außerhalb von iCloud bleibt, wo sie ist")
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
 
         let missing = folder.appendingPathComponent("b.heic")
         XCTAssertFalse(CloudFiles.isLocal(missing))
         XCTAssertFalse(CloudFiles.exists(missing))
-        XCTAssertFalse(CloudFiles.materialize(missing, timeout: 0.1))
+        let absent = await CloudFiles.fetch(missing, timeout: 0.1)
+        XCTAssertFalse(absent)
+
+        // Eine Datei, die erst später erscheint, wird beim Warten bemerkt: Der Zustand wird jedes Mal frisch gelesen.
+        XCTAssertFalse(CloudFiles.isLocal(missing))
+        try Data([4]).write(to: missing)
+        XCTAssertTrue(CloudFiles.isLocal(missing))
         XCTAssertEqual(CloudFiles.placeholder(for: missing).lastPathComponent, ".b.heic.icloud")
     }
 
@@ -160,6 +201,7 @@ final class CloudFilesTests: XCTestCase {
         let local = try FileStorage(root: root.appendingPathComponent("a"))
         let other = try FileStorage(root: root.appendingPathComponent("b"))
         XCTAssertFalse(local.isCloud)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.previews.path), "Der Ordner für Vorschaubilder wird angelegt")
         let repository = FilePhotoRepository(storage: local)
         let moved = await repository.adopt(other)
         XCTAssertEqual(moved, 0)

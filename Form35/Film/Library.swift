@@ -23,6 +23,8 @@ final class Library {
     private let repository: (any PhotoRepository)?
     private let defaults: UserDefaults
     private var didLoad = false
+    /// Zählt eigene Änderungen, damit ein gleichzeitiges Neueinlesen sie nicht mit älterem Stand überschreibt.
+    private var changes = 0
 
     init(profiles: ProfileLibrary, repository: (any PhotoRepository)?, defaults: UserDefaults = .standard) {
         self.profiles = profiles
@@ -148,17 +150,20 @@ final class Library {
     // MARK: - Aufnahmen
 
     func add(_ shot: ShotRecord) {
+        changes += 1
         shots.append(shot)
     }
 
     func update(_ shot: ShotRecord) async {
         guard let index = shots.firstIndex(where: { $0.id == shot.id }) else { return }
+        changes += 1
         shots[index] = shot
         do {
             try await repository?.update(shot)
         } catch {
             notice = "Die Änderung ließ sich nicht sichern."
         }
+        changes += 1
     }
 
     /// Sichert nur die Entwicklungswerte. Alles andere bleibt, wie es inzwischen im Archiv steht,
@@ -203,8 +208,11 @@ final class Library {
     /// Liest die Aufnahmen neu, etwa wenn ein anderes Gerät über iCloud welche ergänzt hat.
     func refresh() async {
         guard didLoad, let repository else { return }
+        let before = changes
         let current = await repository.loadAll()
-        if current.map(\.id) != shots.map(\.id) || current.count != shots.count { shots = current }
+        // Hat sich währenddessen hier etwas geändert, gilt der eigene Stand; das nächste Einlesen holt den Rest.
+        guard before == changes, current != shots else { return }
+        shots = current
     }
 
     func markSavedToPhotos(_ id: UUID) async {
@@ -230,6 +238,7 @@ final class Library {
             notice = "Die Aufnahme ließ sich nicht löschen."
             return false
         }
+        changes += 1
         shots.removeAll { $0.id == shot.id }
         return true
     }
