@@ -5,7 +5,7 @@
 | | Stand |
 |---|---|
 | Kompiliert | **ja**, auf GitHub Actions mit Xcode 26.6, Swift-6-Modus, ohne Compilerwarnungen |
-| Unit-Tests | **194 von 194 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
+| Unit-Tests | **198 von 198 bestanden**, darunter vier, die die Shader im Simulator auf der GPU rechnen, und vier, die Langzeitbelichtungen zusammenrechnen |
 | Auf dem iPhone bedient | Phasen 1 bis 4 vom Auftraggeber über TestFlight; **der Umbau der Bedienung noch nicht** |
 
 Geprüft ist: Der Code baut, die Geometrie des Suchers stimmt (auch über die ganze Bildschirmfläche), die Filmkurve im Shader liefert dieselben Werte wie die Rechnung in Swift, das Korn ist bei gleichem Seed bitgleich, Aufnahmen und Rezepte überstehen einen Neustart, Bearbeiten lässt das Original unberührt.
@@ -77,7 +77,7 @@ Dieselbe App, dieselbe Bundle-ID. Das iPhone ist die Kamera, das iPad das Studio
 
 ## Live: iPad als Studio für bis zu vier iPhones
 
-Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iPad den Bereich Live öffnen und die Kamera wählen. Das iPhone fragt vor jeder Verbindung.
+Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iPad den Bereich Live öffnen und die Kamera wählen. Das iPhone fragt beim ersten Mal; danach ist das iPad gekoppelt und verbindet sich von selbst. Die Liste der gekoppelten iPads steht in den Einstellungen des iPhones und lässt sich dort zurücknehmen.
 
 | Funktion | Anmerkung |
 |---|---|
@@ -88,9 +88,12 @@ Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iP
 | Hilfen | Histogramm und Anteil ausgefressener Lichter aus dem Bild der Kamera, Warnmaske, Drittelraster (G), Horizont aus dem Lagesensor des iPhones, Wechsel der Kamera |
 | **Mehrere Kameras** | Über das Plus kommen weitere iPhones dazu, bis zu vier. Sie heißen A bis D und zeigen sich als kleine Livebilder; ein Tipp holt eine nach vorn. Werte, Lupe und Hilfen gelten der gewählten Kamera |
 | **Gemeinsames Auslösen** | Mit „Alle" löst der Auslöser sämtliche Kameras zum selben Zeitpunkt aus. Das iPad gleicht dafür die Uhren ab (mehrere Messungen, die mit dem kürzesten Weg gilt) und nennt jeder Kamera den Zeitpunkt auf ihrer eigenen Uhr, 0,45 s im Voraus |
-| **3D** | Nach gemeinsamem Auslösen legt das iPad die Vorschauen aufeinander und zeigt sie als Wackelbild. Im Archiv: zwei bis vier Aufnahmen wählen, Teilen, „3D-Wackelbild (GIF)" oder „3D für Rot-Cyan-Brille". Geht auch mit einem einzelnen iPhone und einem Schritt zur Seite zwischen zwei Aufnahmen |
+| **Sitzung** | Die Kameras bleiben verbunden, solange form35 auf dem iPad offen ist; in Archiv, Darkroom und Canvas ruht nur das Livebild. Bekannte Kameras verbindet das iPad von selbst, auch nachdem das iPhone im Hintergrund war. Bei einem Abriss bleibt das letzte Bild gedämpft stehen. Das iPhone bleibt wach, solange ein Studio verbunden ist |
+| **3D aus mehreren Kameras** | Nach gemeinsamem Auslösen legt das iPad die Vorschauen am Motiv aufeinander (Verschiebung, Drehung, Maßstab, Kippung; es nimmt die Variante, die am besten deckt) und zeigt das Wackelbild, bis es weggetippt wird. Im Archiv: zwei bis vier Aufnahmen wählen, Teilen, „3D-Wackelbild". Die Ansicht sichert als GIF oder für die Rot-Cyan-Brille |
+| **Einrichthilfe** | Mit mehreren Kameras legt eine Taste das Livebild der Nachbarkamera halb durchsichtig über das gewählte: Ausschnitt, Höhe und Abstand lassen sich vor der Aufnahme angleichen |
+| **3D aus einer Aufnahme** | Hat eine Aufnahme eine Tiefenkarte (Blendensymbol im Sucher), bietet ihr Exportmenü „3D-Wackelbild": fünf Ansichten, die Schärfeebene bleibt stehen, Nahes und Fernes wandern gegeneinander |
 | **Ins Archiv des Studios** | Jede Aufnahme einer verbundenen Kamera kommt mit Original und Daten über die Verbindung auf das iPad, ins Album „Session" mit Datum und mit dem Tag „Kamera A" bis „D". Ein gemeinsames iCloud-Konto ist nicht nötig; gibt es eines, kommt die Aufnahme nicht doppelt |
-| Verbindung | Lokal zwischen den Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; dasselbe iPad darf zwei Minuten lang ohne neue Frage zurück |
+| Verbindung | Lokal zwischen den Geräten über WLAN oder Bluetooth (MultipeerConnectivity), verschlüsselt, ohne Server. Zustände: suchen, warten auf Bestätigung, verbunden, wird wiederhergestellt, andere Version. Nach einem Abriss versucht das iPad es 45 Sekunden lang; ein gekoppeltes iPad kommt ohne neue Frage zurück |
 | Protokoll | Versioniert (`LiveProtocol.version`); Geräte mit anderer Version werden nicht angeboten. Livebilder gehen ohne Wiederholung, Befehle und Zustand zuverlässig. Jeder Befehl trägt eine Kennung, wird bestätigt und höchstens einmal ausgeführt; bleibt die Bestätigung drei Sekunden aus, meldet es das iPad |
 
 **Konfiguration:** `ci/Info.plist` ergänzt die erzeugte Info.plist um `NSLocalNetworkUsageDescription` und `NSBonjourServices` (`_form35-live._tcp`, `_form35-live._udp`). iOS fragt beim ersten Einschalten auf beiden Geräten nach dem Zugriff auf das lokale Netz.
@@ -98,7 +101,10 @@ Auf dem iPhone in den Einstellungen „iPad als Monitor" einschalten, auf dem iP
 **Grenzen, bekannt:**
 - **Nie zwischen zwei Geräten gelaufen.** Im Simulator getestet sind Protokoll, Einmal-Ausführung, Uhrenabgleich, Lupenausschnitt, Neigung, Lichterwarnung, das Zuschneiden der Livebilder, das Aufeinanderlegen verschobener Bilder, Anaglyphe und GIF. Finden, Bestätigen, Bildrate, Verzögerung, Wiederaufbau, Dateiübertragung und mehrere Kameras zugleich sind ungeprüft.
 - **Gleichzeitigkeit:** Der Abgleich der Uhren ist auf wenige Millisekunden angelegt, die Kamera selbst reagiert aber unterschiedlich schnell. Zu erwarten sind einige Hundertstelsekunden Abstand: genug für ruhige Motive, nicht für schnelle Bewegung. Gemessen ist das nicht.
-- **3D:** Die Bilder werden nur verschoben, nicht gedreht oder in der Größe angeglichen. Die Kameras sollten gleiche Brennweite haben, auf gleicher Höhe stehen und A bis D von links nach rechts. Ein räumliches Foto für Vision Pro und ein 3D-Modell entstehen nicht.
+- **3D aus mehreren Kameras:** Am ruhigsten wirkt es mit etwa Augenabstand zwischen den Kameras, gleicher Brennweite und A bis D von links nach rechts. Stehen sie weit auseinander, springt der Hintergrund. Das Ausrichten ist im Simulator an künstlichen Bildern geprüft, an echten Aufnahmen nicht.
+- **3D aus einer Aufnahme:** An Kanten zwischen nah und fern dehnt sich das Bild leicht, weil hinter dem Motiv nichts aufgenommen wurde; die Verschiebung ist darum klein gehalten (2,2 % der Breite). Gerechnet wird ohne Ausschnitt und gemaltes Licht.
+- Ein räumliches Foto für Vision Pro und ein 3D-Modell entstehen nicht.
+- **Koppeln:** Das iPhone erkennt ein gekoppeltes iPad an einer Kennung, die das iPad mitschickt. Die Verbindung ist verschlüsselt, die Kennung aber kein Geheimnis im strengen Sinn; wer sie kennt und im selben Netz ist, könnte sich als dieses iPad ausgeben.
 - Teilen sich Studio und Kamera doch ein iCloud-Konto und kommt die Aufnahme erst über die Verbindung, kann iCloud ihre Daten später als Konflikt melden.
 - Das Livebild läuft nur, solange form35 auf dem iPhone im Vordergrund ist.
 - Film, Objektiv, Filter und Dauerlicht werden am iPhone gewählt; das iPad zeigt sie an.
