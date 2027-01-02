@@ -60,6 +60,7 @@ struct RootView: View {
                     case .camera: EmptyView()
                     case .darkroom: DarkroomScreen()
                     case .archive: ArchiveScreen()
+                    case .canvas: CanvasScreen()
                     }
                 }
                 // Darkroom und Archiv legen sich weich über den Sucher und sinken beim Verlassen leicht zurück.

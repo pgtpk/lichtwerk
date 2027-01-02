@@ -7,7 +7,7 @@ import UIKit
 @Observable
 final class AppModel {
     enum Tab: String, CaseIterable, Identifiable, Sendable {
-        case camera, darkroom, archive
+        case camera, darkroom, archive, canvas
 
         var id: String { rawValue }
 
@@ -16,6 +16,7 @@ final class AppModel {
             case .camera: "Camera"
             case .darkroom: "Darkroom"
             case .archive: "Archive"
+            case .canvas: "Canvas"
             }
         }
     }
@@ -37,7 +38,7 @@ final class AppModel {
     /// Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone.
     static let isPad = UIDevice.current.userInterfaceIdiom == .pad
     /// Die Bereiche, die es auf diesem Gerät gibt.
-    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom] : Tab.allCases }
+    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom, .canvas] : [.camera, .darkroom, .archive] }
 
     /// Suche im Archiv: gesetzte Bausteine (Tags, Alben, Zeiträume) und die laufende Eingabe.
     var archiveTokens: [SearchToken] = []
@@ -64,6 +65,8 @@ final class AppModel {
     let developer: Developer?
     let thumbnails = ThumbnailCache()
     let location = LocationService()
+    /// Die Boards der Arbeitsfläche auf dem iPad.
+    let boards: BoardStore
     private let repository: (any PhotoRepository)?
 
     init() {
@@ -78,6 +81,7 @@ final class AppModel {
         ThumbnailStore.usePreviewFolder(storage?.isCloud == true ? storage?.previews : nil)
         localStorage = located.local
         self.fileRepository = fileRepository
+        boards = BoardStore(repository: fileRepository)
         let renderer = FilmRenderer()
         let library = Library(profiles: profiles, repository: repository)
         self.repository = repository
