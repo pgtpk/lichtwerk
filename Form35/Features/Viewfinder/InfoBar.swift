@@ -248,6 +248,8 @@ struct SettingsSheet: View {
     @AppStorage(Pref.showCoordinates) private var showCoordinates = false
     @AppStorage(Pref.stampOnExport) private var stamp = false
     @AppStorage(Pref.dim) private var dim = 0.45
+    @AppStorage(Pref.cloudOffload) private var cloudOffload = true
+    @Environment(AppModel.self) private var app
     @AppStorage(Pref.grid) private var grid = false
     @AppStorage(Pref.peaking) private var peaking = false
     @AppStorage(Pref.zebra) private var zebra = false
@@ -288,6 +290,20 @@ struct SettingsSheet: View {
                 toggle("Raster", $grid)
                 toggle("Schärfekanten (Peaking)", $peaking)
                 toggle("Überbelichtung (Zebra)", $zebra)
+
+                section("iCloud")
+                if app.usesCloud {
+                    toggle("Speicher sparen", $cloudOffload)
+                    Text("Das Archiv liegt in iCloud. Mit „Speicher sparen“ bleiben nur die jüngsten \(Pref.cloudKeepLocal) Originale auf dem Gerät; ältere werden bei Bedarf geladen.")
+                        .font(Typography.label)
+                        .foregroundStyle(theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Nicht aktiv. Das Archiv liegt auf diesem Gerät. Melde Dich in den iOS-Einstellungen bei iCloud an und starte die App neu.")
+                        .font(Typography.label)
+                        .foregroundStyle(theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 section("Info-Icons")
                 toggle("Ort", $showLocation)

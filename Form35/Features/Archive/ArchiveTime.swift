@@ -30,9 +30,9 @@ enum ArchiveTime {
         period == .all || month(of: date, calendar: calendar) == period
     }
 
-    /// „Alles“ oder „Januar 2027“.
+    /// „Alle Aufnahmen“ oder „Januar 2027“.
     static func title(_ period: ArchivePeriod) -> String {
-        guard case .month(let year, let month) = period else { return "Alles" }
+        guard case .month(let year, let month) = period else { return "Alle Aufnahmen" }
         return monthName(month, short: false) + " \(year)"
     }
 

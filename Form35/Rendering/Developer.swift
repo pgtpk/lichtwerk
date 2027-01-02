@@ -61,6 +61,8 @@ final class Developer: Sendable {
         let url = originalURL(shot)
         let renderer = renderer
         return await Task.detached(priority: .userInitiated) {
+            // Liegt das Original nur in iCloud, wird es erst geholt.
+            CloudFiles.materialize(url)
             guard let image = ImageLoader.load(url: url, crop: shot.crop, maxPixelSize: maxLongSide),
                   let texture = renderer.makeSource(from: image.cgImage)
             else { return nil as Session? }
@@ -118,9 +120,14 @@ enum ThumbnailStore {
     static let maximumSize = 1200
 
     private static let directory: URL? = {
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let url = caches.appendingPathComponent("form35-miniaturen", isDirectory: true)
+        // Nicht im Cache-Ordner: Den räumt iOS bei knappem Platz, und dann müssten ausgelagerte Originale
+        // nur für die Übersicht zurückgeholt werden. Von der Sicherung des Geräts ist der Ordner ausgenommen.
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        var url = support.appendingPathComponent("form35-miniaturen", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
         return url
     }()
 

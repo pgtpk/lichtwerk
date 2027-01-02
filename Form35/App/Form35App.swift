@@ -109,7 +109,9 @@ struct RootView: View {
                 return
             }
             readWindowInsets()
+            await app.prepareStorage()
             await app.library.load()
+            app.offloadOriginals()
             app.tagPending()
             await app.camera.start()
         }
@@ -117,7 +119,13 @@ struct RootView: View {
             switch phase {
             case .active:
                 readWindowInsets()
-                if !AppModel.isRunningTests { Task { await app.camera.start() } }
+                if !AppModel.isRunningTests {
+                    Task { await app.camera.start() }
+                    Task {
+                        await app.library.refresh()
+                        app.offloadOriginals()
+                    }
+                }
             case .background:
                 app.camera.suspend()
             default:

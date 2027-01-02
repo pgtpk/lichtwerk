@@ -148,6 +148,10 @@ enum Pref {
     static let showCoordinates = "form35.info.coordinates"
     static let stampOnExport = "form35.export.stamp"
     static let dim = "form35.dim"
+    /// Ältere Originale nach dem Hochladen vom Gerät nehmen.
+    static let cloudOffload = "form35.cloud.offload"
+    /// So viele der jüngsten Originale bleiben immer auf dem Gerät.
+    static let cloudKeepLocal = 40
     static let grid = "form35.finder.grid"
     static let peaking = "form35.finder.peaking"
     static let zebra = "form35.finder.zebra"
@@ -156,7 +160,7 @@ enum Pref {
 
     /// Der aufgeräumte Sucher ist Standard; die Info-Icons sind aus, bis sie jemand einschaltet.
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
-        defaults.register(defaults: [cleanViewfinder: true, idleDelay: 3.0, dim: 0.45])
+        defaults.register(defaults: [cleanViewfinder: true, idleDelay: 3.0, dim: 0.45, cloudOffload: true])
     }
 
     static func anyInfoEnabled(_ defaults: UserDefaults = .standard) -> Bool {

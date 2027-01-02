@@ -29,6 +29,11 @@ struct ArchiveScreen: View {
     @State private var periodDrift: CGFloat = 0
     @State private var periodTick = 0
 
+    /// Neues Album: Eingabe des Namens, und das Album, dem gerade Aufnahmen zugeteilt werden.
+    @State private var namingAlbum = false
+    @State private var albumName = ""
+    @State private var assigning: String?
+
     private static let densities = [1, 2, 4, 6]
 
     private var library: Library { app.library }
@@ -61,6 +66,13 @@ struct ArchiveScreen: View {
             searching = !app.archiveQuery.isEmpty
             app.tagPending()
             app.saveFavoritesToPhotos()
+        }
+        .alert("Neues Album", isPresented: $namingAlbum) {
+            TextField("Name", text: $albumName)
+            Button("Anlegen") { createAlbum() }
+            Button("Abbrechen", role: .cancel) { albumName = "" }
+        } message: {
+            Text(picked.isEmpty ? "Danach wählst Du die Aufnahmen dafür aus." : "Die gewählten Aufnahmen kommen hinein.")
         }
         .task(id: periodTick) {
             guard periodTick > 0 else { return }
@@ -114,7 +126,7 @@ struct ArchiveScreen: View {
     private var pagerShots: [ShotRecord] {
         ArchiveFilter.pager(
             library.shots, favoritesOnly: app.archiveFavoritesOnly, keeping: selection,
-            query: app.archiveQuery, profiles: library.profiles, period: app.archivePeriod
+            query: app.archiveQuery, profiles: library.profiles, period: app.archivePeriod, tokens: app.archiveTokens
         )
     }
 
@@ -163,7 +175,7 @@ struct ArchiveScreen: View {
                 }
                 Spacer()
                 TagLabel(
-                    text: (app.archiveFavoritesOnly ? "Favoriten  " : "") + (app.archiveQuery.isEmpty ? "" : app.archiveQuery + "  ")
+                    text: (app.archiveFavoritesOnly ? "Favoriten  " : "") + app.archiveTokens.map { $0.label + "  " }.joined()
                         + String(format: "%03d / %03d", index, shots.count)
                 )
                     .padding(.trailing, Spacing.s)
@@ -249,11 +261,13 @@ struct ArchiveScreen: View {
     private var overviewShots: [ShotRecord] {
         let profiles = library.profiles
         let query = app.archiveQuery
+        let tokens = app.archiveTokens
         let period = app.archivePeriod
+        let now = Date()
         return library.shots.filter { shot in
             (!app.archiveFavoritesOnly || shot.favorite)
                 && ArchiveTime.contains(period, shot.capturedAt)
-                && ShotTags.matches(query, shot: shot, profiles: profiles)
+                && ArchiveSearch.matches(shot, tokens: tokens, draft: query, profiles: profiles, now: now)
         }
     }
 
@@ -287,6 +301,9 @@ struct ArchiveScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, Spacing.xs)
                 .transition(.opacity.combined(with: .offset(y: -6)))
+            }
+            if !app.archiveTokens.isEmpty, !selecting {
+                tokenRow
             }
             if searching, !selecting {
                 suggestions
@@ -352,10 +369,11 @@ struct ArchiveScreen: View {
         }
         .animation(Motion.settle, value: selecting)
         .animation(Motion.quick, value: periodBand)
+        .animation(Motion.quick, value: app.archiveTokens)
     }
 
     private var emptyText: String {
-        if !app.archiveQuery.isEmpty { return "Keine Aufnahme passt zu „\(app.archiveQuery)“." }
+        if !app.archiveQuery.isEmpty || !app.archiveTokens.isEmpty { return "Keine Aufnahme passt zur Suche." }
         if app.archiveFavoritesOnly { return "Noch keine Favoriten." }
         return "Keine Aufnahme in diesem Zeitraum."
     }
@@ -369,25 +387,27 @@ struct ArchiveScreen: View {
         withAnimation(Motion.settle) { columns = all[next] }
     }
 
-    /// Ein Bild der Übersicht, im vollen Format. Favoriten tragen eine rote Ecke.
+    /// Ein Bild der Übersicht, im vollen Format. Favoriten tragen unten rechts ein kleines rotes Herz.
     private func cell(_ shot: ShotRecord) -> some View {
         let isPicked = picked.contains(shot.id)
-        let corner: CGFloat = columns == 1 ? 30 : (columns == 2 ? 20 : (columns == 4 ? 13 : 10))
+        let heart: CGFloat = columns == 1 ? 20 : (columns == 2 ? 15 : (columns == 4 ? 11 : 9))
         return Color(hex: 0x1A1A19)
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .overlay { DevelopedImage(shot: shot, maxLongSide: thumbnailSize, fill: true) }
             .clipped()
             .overlay { Color.black.opacity(selecting && !isPicked ? 0.5 : 0) }
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .bottomTrailing) {
                 if shot.favorite {
-                    FavoriteCorner()
-                        .fill(Palette.signalRed)
-                        .frame(width: corner, height: corner)
-                        .transition(.opacity)
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: heart, weight: .semibold))
+                        .foregroundStyle(Palette.signalRed)
+                        .shadow(color: .black.opacity(0.35), radius: 1.5)
+                        .padding(heart * 0.45)
+                        .transition(.scale.combined(with: .opacity))
                         .accessibilityHidden(true)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .topTrailing) {
                 if isPicked {
                     Image(systemName: "checkmark")
                         .font(.system(size: 9, weight: .heavy))
@@ -435,20 +455,106 @@ struct ArchiveScreen: View {
     private func endSelecting() {
         selecting = false
         picked = []
+        assigning = nil
+    }
+
+    /// „Fertig“: Läuft gerade die Zuteilung zu einem Album, kommen die gewählten Aufnahmen hinein.
+    private func finishSelecting() {
+        if let album = assigning, !picked.isEmpty {
+            assign(album, to: picked)
+        }
+        withAnimation(Motion.quick) { endSelecting() }
+    }
+
+    private func assign(_ album: String, to ids: Set<UUID>) {
+        Task {
+            let count = await library.assign(tag: album, to: ids)
+            app.camera.haptics.detent()
+            library.notice = count == 1 ? "1 Aufnahme in „\(album)“." : "\(count) Aufnahmen in „\(album)“."
+        }
+    }
+
+    /// Legt das Album an. Sind schon Aufnahmen gewählt, kommen sie sofort hinein; sonst beginnt die Auswahl dafür.
+    private func createAlbum() {
+        guard let album = library.addAlbum(albumName) else { return }
+        albumName = ""
+        if selecting, !picked.isEmpty {
+            assign(album, to: picked)
+            withAnimation(Motion.quick) { endSelecting() }
+        } else {
+            withAnimation(Motion.quick) {
+                assigning = album
+                selecting = true
+            }
+        }
+    }
+
+    /// Setzt einen Baustein der Suche und leert die Eingabe.
+    private func addToken(_ token: SearchToken) {
+        app.camera.haptics.detent()
+        withAnimation(Motion.quick) {
+            app.archiveTokens = ArchiveSearch.adding(token, to: app.archiveTokens)
+            app.archiveQuery = ""
+        }
+    }
+
+    /// Die gesetzten Bausteine der Suche: Tags, Alben und Zeiträume, die gemeinsam gelten. Ein Tipp entfernt einen.
+    /// Orange wie alles, was von Hand gesetzt ist.
+    private var tokenRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(app.archiveTokens) { token in
+                    Button {
+                        app.camera.haptics.detent()
+                        withAnimation(Motion.quick) { app.archiveTokens.removeAll { $0.id == token.id } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if token.isDate {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            Text(token.label)
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                .lineLimit(1)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .opacity(0.6)
+                        }
+                        .foregroundStyle(Palette.amber)
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .background(theme.fill)
+                        .clipShape(Capsule())
+                        .frame(height: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale())
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .accessibilityLabel("\(token.label) aus der Suche entfernen")
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+        .padding(.bottom, Spacing.xxs)
+        .transition(.opacity.combined(with: .offset(y: -6)))
     }
 
     @ViewBuilder
     private func overviewHeader(count: Int) -> some View {
         HStack(spacing: 0) {
             if selecting {
-                Text(picked.isEmpty ? "Aufnahmen wählen" : (picked.count == 1 ? "1 gewählt" : "\(picked.count) gewählt"))
-                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(theme.ink)
-                    .contentTransition(.numericText())
-                Spacer()
-                Button("Fertig") {
-                    withAnimation(Motion.quick) { endSelecting() }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(assigning ?? "Auswahl")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(assigning == nil ? theme.ink : Palette.amber)
+                    Text("\(picked.count)")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(theme.dim)
+                        .contentTransition(.numericText())
                 }
+                .lineLimit(1)
+                Spacer()
+                Button("Fertig") { finishSelecting() }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.ink)
                 .frame(minWidth: Spacing.touch, minHeight: Spacing.touch)
@@ -458,7 +564,7 @@ struct ArchiveScreen: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(theme.dim)
-                    TextField("Tag suchen", text: Binding(get: { app.archiveQuery }, set: { app.archiveQuery = $0 }))
+                    TextField("Tag, Album oder Datum", text: Binding(get: { app.archiveQuery }, set: { app.archiveQuery = $0 }))
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(theme.ink)
                         .tint(Palette.signalRed)
@@ -466,7 +572,15 @@ struct ArchiveScreen: View {
                         .autocorrectionDisabled()
                         .submitLabel(.search)
                         .focused($searchFocused)
-                        .onSubmit { searchFocused = false }
+                        .onSubmit {
+                            // Die Eingabe wird zum Baustein; das Feld bleibt für den nächsten offen.
+                            if let token = ArchiveSearch.token(for: app.archiveQuery) {
+                                addToken(token)
+                                searchFocused = true
+                            } else {
+                                searchFocused = false
+                            }
+                        }
                     Button {
                         app.archiveQuery = ""
                         searchFocused = false
@@ -489,8 +603,12 @@ struct ArchiveScreen: View {
                 .transition(.opacity.combined(with: .move(edge: .trailing)))
             } else {
                 periodLabel(count: count)
-                Spacer(minLength: Spacing.xs)
-                gridGlyph("magnifyingglass", label: "Tags durchsuchen") {
+                Spacer(minLength: Spacing.xxs)
+                gridGlyph("plus", label: "Neues Album") {
+                    albumName = ""
+                    namingAlbum = true
+                }
+                gridGlyph("magnifyingglass", label: "Suchen") {
                     searching = true
                     searchFocused = true
                 }
@@ -529,14 +647,14 @@ struct ArchiveScreen: View {
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
                 Text(ArchiveTime.title(period))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(period == .all ? theme.ink : Palette.amber)
                     .contentTransition(.numericText())
                 Image(systemName: "chevron.left.chevron.right")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(theme.dim.opacity(0.7))
             }
-            Text(count == 1 ? "1 Aufnahme" : "\(count) Aufnahmen")
+            Text("\(count)")
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(theme.dim)
                 .contentTransition(.numericText())
@@ -590,21 +708,37 @@ struct ArchiveScreen: View {
             }
     }
 
-    /// Während der Eingabe: Tags des Archivs, die zur Suche passen. Ein Tipp übernimmt den Tag.
+    /// Unter dem Suchfeld: ohne Eingabe die Alben, bei einer Eingabe das erkannte Datum und passende Tags.
+    /// Ein Tipp setzt den Vorschlag als Baustein.
     @ViewBuilder
     private var suggestions: some View {
-        let found = ShotTags.suggestions(for: app.archiveQuery, in: library.shots, profiles: library.profiles)
+        let query = app.archiveQuery.trimmingCharacters(in: .whitespaces)
+        let taken = Set(app.archiveTokens.map(\.id))
+        let span = ArchiveSearch.parseDate(query).map(SearchToken.span)
+        let names = query.isEmpty
+            ? library.allAlbums
+            : ShotTags.suggestions(for: query, in: library.shots, profiles: library.profiles)
+        let found = ([span].compactMap { $0 } + names.map(SearchToken.tag)).filter { !taken.contains($0.id) }
         if !found.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.m) {
-                    ForEach(found, id: \.self) { tag in
-                        Button(tag) {
-                            app.archiveQuery = tag
-                            searchFocused = false
+                    ForEach(found) { token in
+                        Button {
+                            addToken(token)
+                        } label: {
+                            HStack(spacing: 5) {
+                                if token.isDate {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                Text(token.label)
+                                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            }
+                            .foregroundStyle(theme.dim)
+                            .frame(height: 32)
+                            .contentShape(Rectangle())
                         }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.dim)
-                        .frame(height: 32)
+                        .buttonStyle(PressScale())
                     }
                 }
                 .padding(.horizontal, 20)
@@ -628,11 +762,36 @@ struct ArchiveScreen: View {
             }
             .accessibilityLabel("Gewählte Aufnahmen löschen")
             Spacer()
-            if let progress {
-                Text(progress)
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .contentTransition(.numericText())
+            // Einem Album zuteilen: ein vorhandenes wählen oder ein neues anlegen.
+            Menu {
+                ForEach(library.allAlbums, id: \.self) { album in
+                    Button(album) {
+                        assign(album, to: picked)
+                        withAnimation(Motion.quick) { endSelecting() }
+                    }
+                }
+                if !library.allAlbums.isEmpty { Divider() }
+                Button {
+                    albumName = ""
+                    namingAlbum = true
+                } label: {
+                    Label("Neues Album", systemImage: "plus")
+                }
+            } label: {
+                Group {
+                    if let progress {
+                        Text(progress)
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .contentTransition(.numericText())
+                    } else {
+                        Image(systemName: "plus")
+                            .font(.system(size: 19, weight: .regular))
+                    }
+                }
+                .frame(width: 64, height: Spacing.touch)
+                .contentShape(Rectangle())
             }
+            .accessibilityLabel("Gewählte Aufnahmen einem Album zuteilen")
             Spacer()
             Menu {
                 ForEach(ExportFormat.allCases) { format in
@@ -665,7 +824,7 @@ struct ArchiveScreen: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(theme.ink)
-                .frame(width: 42, height: Spacing.touch)
+                .frame(width: 40, height: Spacing.touch)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -776,18 +935,6 @@ struct ArchiveScreen: View {
     }
 }
 
-/// Die rote Ecke eines Favoriten: ein Dreieck in der oberen rechten Ecke des Bilds.
-struct FavoriteCorner: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Eine Seite des Archivs: das entwickelte Bild, zoombar.
 private struct ShotPage: View {
     let shot: ShotRecord
@@ -874,6 +1021,7 @@ private struct ShotInfo: View {
                     ("Korrektur", ExposureFormat.stops(shot.exposureBias)),
                     ("Kamera", shot.camera.title),
                     ("Ort", shot.place?.name ?? shot.place?.coordinateText ?? "–"),
+                    ("Original", !app.usesCloud || app.isOriginalLocal(shot) ? "auf dem Gerät" : "in iCloud"),
                     ("Größe", String(format: "%.1f MP", shot.megapixels)),
                     ("Datum", shot.capturedAt.formatted(date: .numeric, time: .shortened))
                 ])
@@ -989,13 +1137,14 @@ enum ArchiveFilter {
     /// Die Aufnahmen zum Durchblättern. Mit Favoriten- oder Tagfilter nur die passenden und die gerade gezeigte
     /// Aufnahme; passt keine, bleibt alles sichtbar, damit das Archiv nie leer erscheint.
     static func pager(_ shots: [ShotRecord], favoritesOnly: Bool, keeping current: UUID?,
-                      query: String = "", profiles: ProfileLibrary? = nil, period: ArchivePeriod = .all) -> [ShotRecord] {
-        guard favoritesOnly || !query.isEmpty || period != .all else { return shots }
+                      query: String = "", profiles: ProfileLibrary? = nil, period: ArchivePeriod = .all,
+                      tokens: [SearchToken] = []) -> [ShotRecord] {
+        guard favoritesOnly || !query.isEmpty || period != .all || !tokens.isEmpty else { return shots }
         let matching = shots.filter { shot in
             if shot.id == current { return true }
             if favoritesOnly, !shot.favorite { return false }
             if !ArchiveTime.contains(period, shot.capturedAt) { return false }
-            if let profiles, !ShotTags.matches(query, shot: shot, profiles: profiles) { return false }
+            if let profiles, !ArchiveSearch.matches(shot, tokens: tokens, draft: query, profiles: profiles) { return false }
             return true
         }
         return matching.isEmpty ? shots : matching

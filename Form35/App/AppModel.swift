@@ -33,8 +33,13 @@ final class AppModel {
     var archiveGrid = false
     /// Das Archiv zeigt nur Favoriten, in den Kacheln wie beim Blättern.
     var archiveFavoritesOnly = false
-    /// Suche im Archiv: nur Aufnahmen, deren Tags dazu passen.
+    /// Suche im Archiv: gesetzte Bausteine (Tags, Alben, Zeiträume) und die laufende Eingabe.
+    var archiveTokens: [SearchToken] = []
     var archiveQuery = ""
+    /// Ob das Archiv in iCloud liegt.
+    let usesCloud: Bool
+    private let localStorage: FileStorage?
+    private let fileRepository: FilePhotoRepository?
     /// Zeitraum, auf den das Archiv eingegrenzt ist.
     var archivePeriod = ArchivePeriod.all
     private var savingFavorites = false
@@ -56,8 +61,14 @@ final class AppModel {
     init() {
         Pref.registerDefaults()
         let profiles = ProfileLibrary.load()
-        let storage = try? FileStorage.appDefault()
-        let repository: (any PhotoRepository)? = storage.map { FilePhotoRepository(storage: $0) }
+        // Unter Tests bleibt alles auf dem Gerät.
+        let located = StorageLocator.resolve(useCloud: !Self.isRunningTests)
+        let storage = located.active
+        let fileRepository = storage.map { FilePhotoRepository(storage: $0) }
+        let repository: (any PhotoRepository)? = fileRepository
+        usesCloud = storage?.isCloud == true
+        localStorage = located.local
+        self.fileRepository = fileRepository
         let renderer = FilmRenderer()
         let library = Library(profiles: profiles, repository: repository)
         self.repository = repository
@@ -103,8 +114,9 @@ final class AppModel {
         archiveShotID = shot?.id
         // Eine Aufnahme, die kein Favorit ist, wäre im Favoritenfilter nicht zu sehen.
         if shot?.favorite != true { archiveFavoritesOnly = false }
-        if shot.map({ ShotTags.matches(archiveQuery, shot: $0, profiles: library.profiles) }) != true {
+        if shot.map({ ArchiveSearch.matches($0, tokens: archiveTokens, draft: archiveQuery, profiles: library.profiles) }) != true {
             archiveQuery = ""
+            archiveTokens = []
         }
         if shot.map({ ArchiveTime.contains(archivePeriod, $0.capturedAt) }) != true {
             archivePeriod = .all
@@ -123,6 +135,8 @@ final class AppModel {
             while let shot = library.shots.last(where: { $0.tags == nil && !tagAttempted.contains($0.id) }) {
                 tagAttempted.insert(shot.id)
                 let url = repository.originalURL(for: shot)
+                // Ausgelagerte Originale werden für die Erkennung nicht eigens aus iCloud geholt.
+                guard CloudFiles.isLocal(url) else { continue }
                 let crop = shot.crop
                 let found = await Task.detached(priority: .utility) { () -> [String]? in
                     guard let image = ImageLoader.load(url: url, crop: crop, maxPixelSize: 512) else { return nil }
@@ -134,6 +148,28 @@ final class AppModel {
             }
             tagging = false
         }
+    }
+
+    // MARK: - iCloud
+
+    /// Beim Start: Zieht das bisherige Archiv in iCloud um, falls es noch auf dem Gerät liegt.
+    func prepareStorage() async {
+        guard usesCloud, let fileRepository, let localStorage else { return }
+        let moved = await fileRepository.adopt(localStorage)
+        if moved > 0 { library.notice = "Das Archiv liegt jetzt in iCloud." }
+    }
+
+    /// Nimmt ältere Originale vom Gerät, sobald sie vollständig in iCloud liegen. Die jüngsten bleiben.
+    func offloadOriginals() {
+        guard usesCloud, let fileRepository, UserDefaults.standard.bool(forKey: Pref.cloudOffload) else { return }
+        let candidates = CloudFiles.candidates(library.shots, keep: Pref.cloudKeepLocal)
+        guard !candidates.isEmpty else { return }
+        Task.detached(priority: .utility) { _ = await fileRepository.offload(candidates) }
+    }
+
+    /// Ob das Original einer Aufnahme auf dem Gerät liegt.
+    func isOriginalLocal(_ shot: ShotRecord) -> Bool {
+        repository.map { CloudFiles.isLocal($0.originalURL(for: shot)) } ?? false
     }
 
     /// Entwickelt eine Aufnahme in voller Größe des Ausschnitts und schreibt sie als Datei zum Teilen oder Sichern.

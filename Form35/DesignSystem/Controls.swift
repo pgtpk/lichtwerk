@@ -13,8 +13,8 @@ struct Grabber: View {
     }
 }
 
-/// Kreisförmiger Auslöser. Meldet Drücken und Loslassen getrennt, damit eine Serie läuft, solange er gehalten wird.
-/// In der Serie ist die Scheibe rot.
+/// Der Auslöser in der Form des App-Zeichens: die geteilte Scheibe, ohne Rahmen. Meldet Drücken und Loslassen
+/// getrennt, damit eine Serie läuft, solange er gehalten wird. In der Serie ist die Scheibe rot.
 struct ShutterButton: View {
     var series = false
     let onDown: () -> Void
@@ -23,15 +23,10 @@ struct ShutterButton: View {
     @State private var pressed = false
 
     var body: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(theme.ink, lineWidth: 2)
-                .frame(width: 74, height: 74)
-            Circle()
-                .fill(series ? Palette.signalRed : theme.ink)
-                .frame(width: 60, height: 60)
-                .scaleEffect(pressed ? 0.86 : 1)
-        }
+        LogoMark()
+            .fill(series ? Palette.signalRed : theme.ink)
+            .frame(width: 74, height: 74)
+            .scaleEffect(pressed ? 0.88 : 1)
         .animation(Motion.quick, value: pressed)
         .animation(Motion.quick, value: series)
         .contentShape(Circle())

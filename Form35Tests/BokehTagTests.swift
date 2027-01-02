@@ -250,7 +250,8 @@ final class ShotTagTests: XCTestCase {
 
         let periods = ArchiveTime.periods(shots.shuffled(), calendar: calendar)
         XCTAssertEqual(periods, [.all, .month(year: 2027, month: 1), .month(year: 2026, month: 12)])
-        XCTAssertEqual(ArchiveTime.title(.all), "Alles")
+        XCTAssertEqual(ArchiveTime.title(.all), "Alle Aufnahmen")
+        XCTAssertEqual(ArchiveTime.shortTitle(.all), "Alles")
         XCTAssertEqual(ArchiveTime.title(periods[1]), "Januar 2027")
         XCTAssertEqual(ArchiveTime.shortTitle(periods[2]), "Dez 26")
         XCTAssertTrue(ArchiveTime.contains(periods[2], shots[0].capturedAt, calendar: calendar))

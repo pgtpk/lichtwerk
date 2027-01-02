@@ -10,6 +10,8 @@ final class Library {
     /// Alle Aufnahmen, älteste zuerst.
     private(set) var shots: [ShotRecord] = []
     private(set) var recipes: [Recipe] = []
+    /// Angelegte Alben. Ein Album ist ein Tag, den der Nutzer selbst benannt hat.
+    private(set) var albums: [String]
     private(set) var selectedFilmID: String
     private(set) var selectedLensID: String
     private(set) var filter: ColorFilter
@@ -26,6 +28,7 @@ final class Library {
         self.profiles = profiles
         self.repository = repository
         self.defaults = defaults
+        albums = defaults.stringArray(forKey: "form35.albums") ?? []
         selectedFilmID = defaults.string(forKey: "form35.film") ?? "mono400"
         selectedLensID = defaults.string(forKey: "form35.lens") ?? "classic50"
         filter = ColorFilter(rawValue: defaults.string(forKey: "form35.filter") ?? "") ?? .neutral
@@ -164,6 +167,44 @@ final class Library {
         guard var current = shots.first(where: { $0.id == id }) else { return }
         current.settings = settings
         await update(current)
+    }
+
+    // MARK: - Alben
+
+    /// Legt ein Album an und gibt seinen Namen zurück. Gibt es den Namen schon, bleibt es bei dem vorhandenen.
+    @discardableResult
+    func addAlbum(_ raw: String) -> String? {
+        guard let name = ShotTags.clean(raw) else { return nil }
+        if let existing = albums.first(where: { $0.lowercased() == name.lowercased() }) { return existing }
+        albums.append(name)
+        defaults.set(albums, forKey: "form35.albums")
+        return name
+    }
+
+    /// Alle angelegten Alben, in der Reihenfolge ihrer Anlage.
+    var allAlbums: [String] { albums }
+
+    /// Teilt mehreren Aufnahmen einen Tag zu. Gibt zurück, wie viele ihn neu bekommen haben.
+    @discardableResult
+    func assign(tag raw: String, to ids: Set<UUID>) async -> Int {
+        guard let tag = ShotTags.clean(raw) else { return 0 }
+        var changed = 0
+        for id in ids {
+            guard var shot = shots.first(where: { $0.id == id }) else { continue }
+            let tags = ShotTags.adding(tag, to: shot.tags)
+            guard tags != (shot.tags ?? []) else { continue }
+            shot.tags = tags
+            await update(shot)
+            changed += 1
+        }
+        return changed
+    }
+
+    /// Liest die Aufnahmen neu, etwa wenn ein anderes Gerät über iCloud welche ergänzt hat.
+    func refresh() async {
+        guard didLoad, let repository else { return }
+        let current = await repository.loadAll()
+        if current.map(\.id) != shots.map(\.id) || current.count != shots.count { shots = current }
     }
 
     func markSavedToPhotos(_ id: UUID) async {

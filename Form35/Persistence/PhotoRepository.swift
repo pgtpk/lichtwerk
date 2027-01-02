@@ -20,13 +20,16 @@ struct FileStorage: Sendable {
     static let minimumFreeBytes: Int64 = 200 * 1024 * 1024
 
     let root: URL
+    /// Ob die Ablage im iCloud-Ordner der App liegt.
+    let isCloud: Bool
     var originals: URL { root.appendingPathComponent("Originals", isDirectory: true) }
     var records: URL { root.appendingPathComponent("Records", isDirectory: true) }
     var rolls: URL { root.appendingPathComponent("Rolls", isDirectory: true) }
     var recipes: URL { root.appendingPathComponent("recipes.json") }
 
-    init(root: URL) throws {
+    init(root: URL, isCloud: Bool = false) throws {
         self.root = root
+        self.isCloud = isCloud
         for folder in [originals, records, rolls] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
@@ -101,7 +104,7 @@ actor FilePhotoRepository: PhotoRepository {
     func delete(_ record: ShotRecord) async throws {
         // Erst die Metadaten: Bricht der Vorgang ab, bleibt höchstens eine Datei ohne Eintrag zurück, nie ein Eintrag ohne Bild.
         let files = [recordURL(record), storage.originals.appendingPathComponent(record.originalFile)]
-        for file in files where FileManager.default.fileExists(atPath: file.path) {
+        for file in files where CloudFiles.exists(file) {
             do {
                 try FileManager.default.removeItem(at: file)
             } catch {
@@ -110,10 +113,35 @@ actor FilePhotoRepository: PhotoRepository {
         }
     }
 
+    /// Zieht Dateien einer lokalen Ablage in diese um. Vorhandenes wird nie überschrieben.
+    /// So wandert das bisherige Archiv beim ersten Start mit iCloud dorthin.
+    func adopt(_ local: FileStorage) async -> Int {
+        guard storage.isCloud, local.root != storage.root else { return 0 }
+        var moved = 0
+        let folders = [(local.originals, storage.originals), (local.records, storage.records), (local.rolls, storage.rolls)]
+        for (from, to) in folders {
+            for file in (try? FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? [] {
+                let target = to.appendingPathComponent(file.lastPathComponent)
+                guard !CloudFiles.exists(target) else { continue }
+                if (try? FileManager.default.setUbiquitous(true, itemAt: file, destinationURL: target)) != nil { moved += 1 }
+            }
+        }
+        if FileManager.default.fileExists(atPath: local.recipes.path), !CloudFiles.exists(storage.recipes) {
+            try? FileManager.default.setUbiquitous(true, itemAt: local.recipes, destinationURL: storage.recipes)
+        }
+        return moved
+    }
+
+    /// Gibt den Platz älterer Originale frei, die vollständig in iCloud liegen. Gibt die Zahl zurück.
+    func offload(_ records: [ShotRecord]) async -> Int {
+        guard storage.isCloud else { return 0 }
+        return records.filter { CloudFiles.offload(storage.originals.appendingPathComponent($0.originalFile)) }.count
+    }
+
     func loadAll() async -> [ShotRecord] {
         let records: [ShotRecord] = readAll(in: storage.records)
         return records
-            .filter { FileManager.default.fileExists(atPath: storage.originals.appendingPathComponent($0.originalFile).path) }
+            .filter { CloudFiles.exists(storage.originals.appendingPathComponent($0.originalFile)) }
             .sorted { $0.capturedAt < $1.capturedAt }
     }
 
@@ -158,6 +186,10 @@ actor FilePhotoRepository: PhotoRepository {
     /// Liest jede JSON-Datei eines Ordners; beschädigte Dateien werden übersprungen, die übrigen bleiben lesbar.
     private func readAll<Value: Decodable>(in folder: URL) -> [Value] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        // Einträge, die ein anderes Gerät angelegt hat und die noch nicht geladen sind: anfordern, beim nächsten Lesen sind sie da.
+        for file in files where file.pathExtension == "icloud" {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        }
         return files.filter { $0.pathExtension == "json" }.compactMap { file in
             guard let data = try? Data(contentsOf: file) else { return nil }
             return try? decoder.decode(Value.self, from: data)
