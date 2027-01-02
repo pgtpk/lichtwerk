@@ -61,9 +61,17 @@ final class AutoFrameTests: XCTestCase {
         for y in 0..<height {
             for x in 0..<width {
                 let p = uniforms.source(for: CGPoint(x: (Double(x) + 0.5) / Double(width), y: (Double(y) + 0.5) / Double(height)))
-                let sx = min(max(Int(p.x * Double(width)), 0), width - 1)
-                let sy = min(max(Int(p.y * Double(height)), 0), height - 1)
-                turned[y * width + x] = source[sy * width + sx]
+                // Zwischen den Bildpunkten gemittelt, wie es der Shader tut.
+                let fx = min(max(Double(p.x) * Double(width) - 0.5, 0), Double(width - 2))
+                let fy = min(max(Double(p.y) * Double(height) - 0.5, 0), Double(height - 2))
+                let x0 = Int(fx)
+                let y0 = Int(fy)
+                let ax = fx - Double(x0)
+                let ay = fy - Double(y0)
+                func value(_ dx: Int, _ dy: Int) -> Double { Double(source[(y0 + dy) * width + x0 + dx]) }
+                let top = value(0, 0) * (1 - ax) + value(1, 0) * ax
+                let bottom = value(0, 1) * (1 - ax) + value(1, 1) * ax
+                turned[y * width + x] = UInt8((top * (1 - ay) + bottom * ay).rounded())
             }
         }
         let rest = try XCTUnwrap(Straighten.tilt(pixels: turned, width: width, height: height))
