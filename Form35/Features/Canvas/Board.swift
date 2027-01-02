@@ -156,13 +156,14 @@ enum BoardMath {
         var x = item.x
         var y = item.y
         var guides: [Guide] = []
-        if let hit = axis(own: [frame.minX, frame.midX, frame.maxX], targets: rivals.flatMap { [$0.minX, $0.midX, $0.maxX] }.map(Double.init)) {
+        // Mitte vor Kante: Passen mehrere gleich gut, gilt die Mitte.
+        if let hit = axis(own: [frame.midX, frame.minX, frame.maxX], targets: rivals.flatMap { [$0.midX, $0.minX, $0.maxX] }.map(Double.init)) {
             x += hit.shift
             guides.append(Guide(vertical: true, position: hit.line))
         } else if grid {
             x = (x / gridStep).rounded() * gridStep
         }
-        if let hit = axis(own: [frame.minY, frame.midY, frame.maxY], targets: rivals.flatMap { [$0.minY, $0.midY, $0.maxY] }.map(Double.init)) {
+        if let hit = axis(own: [frame.midY, frame.minY, frame.maxY], targets: rivals.flatMap { [$0.midY, $0.minY, $0.maxY] }.map(Double.init)) {
             y += hit.shift
             guides.append(Guide(vertical: false, position: hit.line))
         } else if grid {

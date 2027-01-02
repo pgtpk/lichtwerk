@@ -7,7 +7,7 @@ import UIKit
 @Observable
 final class AppModel {
     enum Tab: String, CaseIterable, Identifiable, Sendable {
-        case camera, darkroom, archive, canvas
+        case camera, darkroom, archive, canvas, live
 
         var id: String { rawValue }
 
@@ -17,6 +17,7 @@ final class AppModel {
             case .darkroom: "Darkroom"
             case .archive: "Archive"
             case .canvas: "Canvas"
+            case .live: "Live"
             }
         }
     }
@@ -38,7 +39,7 @@ final class AppModel {
     /// Auf dem iPad ist form35 Dunkelkammer und Archiv; die Kamera bleibt dem iPhone.
     static let isPad = UIDevice.current.userInterfaceIdiom == .pad
     /// Die Bereiche, die es auf diesem Gerät gibt.
-    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom, .canvas] : [.camera, .darkroom, .archive] }
+    var tabs: [Tab] { Self.isPad ? [.archive, .darkroom, .canvas, .live] : [.camera, .darkroom, .archive] }
 
     /// Suche im Archiv: gesetzte Bausteine (Tags, Alben, Zeiträume) und die laufende Eingabe.
     var archiveTokens: [SearchToken] = []
@@ -67,6 +68,10 @@ final class AppModel {
     let location = LocationService()
     /// Die Boards der Arbeitsfläche auf dem iPad.
     let boards: BoardStore
+    /// iPhone: lässt sich von einem iPad als Kamera finden, wenn es erlaubt ist.
+    let liveHost: LiveHost?
+    /// iPad: Monitor für die Kamera des iPhones.
+    let liveMonitor: LiveMonitor
     private let repository: (any PhotoRepository)?
 
     init() {
@@ -87,17 +92,18 @@ final class AppModel {
         self.repository = repository
         self.renderer = renderer
         self.library = library
-        camera = CameraModel(
-            session: CameraSession(renderer: renderer),
-            repository: repository,
-            library: library,
-            haptics: Haptics()
-        )
+        let session = CameraSession(renderer: renderer)
+        let camera = CameraModel(session: session, repository: repository, library: library, haptics: Haptics())
+        self.camera = camera
+        let developer: Developer?
         if let renderer, let repository {
             developer = Developer(renderer: renderer, profiles: profiles) { repository.originalURL(for: $0) }
         } else {
             developer = nil
         }
+        self.developer = developer
+        liveHost = Self.isPad ? nil : LiveHost(camera: camera, library: library, developer: developer, frames: session.liveFrames)
+        liveMonitor = LiveMonitor(renderer: renderer, profiles: profiles)
         // Der Ort kommt nur in die Aufnahme, wenn das Icon „Ort“ eingeschaltet ist.
         let location = location
         camera.placeProvider = {
@@ -107,6 +113,16 @@ final class AppModel {
             // Das iPad öffnet mit der Übersicht des Archivs.
             tab = .archive
             archiveGrid = true
+        }
+    }
+
+    /// Macht das iPhone für ein iPad sichtbar oder nimmt es wieder aus dem Netz, je nach Einstellung.
+    func applyLivePreference() {
+        guard let liveHost, !Self.isRunningTests else { return }
+        if UserDefaults.standard.bool(forKey: Pref.liveAllowed) {
+            liveHost.start()
+        } else {
+            liveHost.stop()
         }
     }
 

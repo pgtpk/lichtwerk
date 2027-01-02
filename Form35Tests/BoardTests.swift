@@ -112,7 +112,8 @@ final class BoardTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("form35-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = FilePhotoRepository(storage: try FileStorage(root: root))
-        var board = Board(name: "Ausstellung")
+        // Die Ablage schreibt Zeiten auf die Sekunde genau.
+        var board = Board(name: "Ausstellung", createdAt: Date(timeIntervalSince1970: 1_800_000_000))
         let shot = UUID()
         let id = board.addPhoto(shot, at: CGPoint(x: 12, y: -30))
         board.update(id) { $0.rotation = 12.5 }

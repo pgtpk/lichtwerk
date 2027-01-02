@@ -239,6 +239,7 @@ struct SettingsSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Pref.cleanViewfinder) private var clean = true
+    @AppStorage(Pref.liveAllowed) private var liveAllowed = false
     @AppStorage(Pref.idleDelay) private var delay = 3.0
     @AppStorage(Pref.infoAlwaysVisible) private var infoAlways = false
     @AppStorage(Pref.showLocation) private var showLocation = false
@@ -291,6 +292,14 @@ struct SettingsSheet: View {
                 toggle("Schärfekanten (Peaking)", $peaking)
                 toggle("Überbelichtung (Zebra)", $zebra)
 
+                section("iPad")
+                toggle("iPad als Monitor", $liveAllowed)
+                    .onChange(of: liveAllowed) { _, _ in app.applyLivePreference() }
+                Text(liveText)
+                    .font(Typography.label)
+                    .foregroundStyle(theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 section("iCloud")
                 if app.usesCloud {
                     toggle("Speicher sparen", $cloudOffload)
@@ -326,6 +335,11 @@ struct SettingsSheet: View {
         }
         .scrollIndicators(.hidden)
         .animation(Motion.quick, value: clean)
+    }
+
+    private var liveText: String {
+        if case .connected(let name) = app.liveHost?.state { return "Verbunden mit „\(name)“." }
+        return "Ein iPad mit form35 in der Nähe zeigt dann das Livebild und kann auslösen. Jede Verbindung wird auf dem iPhone bestätigt; die Bilder bleiben zwischen den beiden Geräten."
     }
 
     private func section(_ title: String) -> some View {

@@ -12,6 +12,8 @@ final class CameraSession: NSObject, @unchecked Sendable {
     private let renderer: FilmRenderer?
     /// Blickerkennung für Selbstaufnahmen; arbeitet nur bei der Frontkamera.
     let gazeTracker = GazeTracker()
+    /// Livebilder für einen verbundenen Monitor.
+    let liveFrames = LiveFrameSource()
 
     private var session = AVCaptureSession()
     private var photoOutput = AVCapturePhotoOutput()
@@ -357,7 +359,7 @@ final class CameraSession: NSObject, @unchecked Sendable {
         var secondary: AVCaptureDevice?
 
         if let renderer {
-            let tap = FrameTap(renderer: renderer, gaze: gazeTracker)
+            let tap = FrameTap(renderer: renderer, gaze: gazeTracker, live: liveFrames)
             frameTap = tap
             video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             // Späte Bilder werden verworfen, damit sich nichts staut.
@@ -559,16 +561,19 @@ extension CameraSession: AVCaptureSessionControlsDelegate {
 private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let renderer: FilmRenderer
     private let gaze: GazeTracker
+    private let live: LiveFrameSource
 
-    init(renderer: FilmRenderer, gaze: GazeTracker) {
+    init(renderer: FilmRenderer, gaze: GazeTracker, live: LiveFrameSource) {
         self.renderer = renderer
         self.gaze = gaze
+        self.live = live
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         renderer.enqueue(pixelBuffer)
         gaze.consider(pixelBuffer)
+        live.consider(pixelBuffer)
     }
 }
 

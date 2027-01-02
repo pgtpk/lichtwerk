@@ -301,12 +301,19 @@ struct CanvasScreen: View {
     }
 
     private func ink(_ board: Board, size: CGSize) -> some View {
-        Canvas { context, canvasSize in
+        let scale = scale
+        let offset = offset
+        let draft = draft
+        let inkRed = inkRed
+        return Canvas { context, canvasSize in
             func path(_ points: [CGPoint]) -> Path {
                 var path = Path()
+                func project(_ point: CGPoint) -> CGPoint {
+                    CGPoint(x: point.x * scale + offset.width + canvasSize.width / 2, y: point.y * scale + offset.height + canvasSize.height / 2)
+                }
                 guard let first = points.first else { return path }
-                path.move(to: toView(first, size: canvasSize))
-                for point in points.dropFirst() { path.addLine(to: toView(point, size: canvasSize)) }
+                path.move(to: project(first))
+                for point in points.dropFirst() { path.addLine(to: project(point)) }
                 return path
             }
             for stroke in board.strokes {
